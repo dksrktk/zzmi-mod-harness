@@ -1,5 +1,6 @@
 """Local costume workflow. All CLI paths in plans and observations are absolute."""
 import argparse
+from contextvars import ContextVar
 import json
 from pathlib import Path
 import re
@@ -15,6 +16,8 @@ import cloth_jobs
 import inspection
 import reference_fabrics
 import mesh_checks
+import chest
+import design
 import footwear
 import panel
 import physics
@@ -26,6 +29,7 @@ import direction
 from ini_toggle_inventory import inventory_bytes
 
 PRODUCTION = ("new","refine")
+binding_guard=ContextVar("binding_guard",default=None)
 GENERATE = (*PRODUCTION,"physics")
 SCOPES = {"new": set(STAGES), "refine": set(STAGES), "material": {"H01","H02","H06","H13","H14","H15"},
           "physics": set(STAGES[6:])|{"H01"}, "panel": set(STAGES[10:])|{"H01"},
@@ -134,6 +138,8 @@ def bind(job, mod, build=None, ui=None, mesh=None, revert=()):
     source = dict(mod=str(mod),files=files,build=str(build) if build else None,
                   physics=evidence,ui=str(Path(ui).resolve()) if ui else None,tools=tools(),mesh=layout,reference=reference,
                   plan=digest(frozen),**context)
+    if "H03" in SCOPES[spec["scope"]] and (spec.get("body_reference") or (job/"body-reference.json").exists()):
+        source["body_reference"] = chest.fingerprint(design.body_reference(job,spec))
     if ui and (Path(ui)/"labels.json").is_file():
         source["panel_labels"]=sha(Path(ui)/"labels.json")
     if (job/"pattern").exists():
@@ -142,6 +148,9 @@ def bind(job, mod, build=None, ui=None, mesh=None, revert=()):
         source["surface"]=sha(job/"finish-plan.json")
     identity = digest(source)
     inventory = inventory_bytes(child(mod,spec["ini"]).read_bytes())
+    guard=binding_guard.get()
+    if guard:
+        guard(job,files)
     save(job/"keys.json",inventory)
     save(job/"draws.json",panel.draw_lines(panel.sections(child(mod,spec["ini"]))))
     save(job/"candidate.json",dict(source,id=identity))
@@ -270,6 +279,9 @@ def evaluate(job):
     if reference_fabrics.enabled(spec) and c.result()["summary"]["H02"]=="clear":
         fabrics=c.attempt("H02",reference_fabrics.check,job,frozen,data) or {}
     c.attempt("H03",garment.body,spec,data,mod)
+    if "H03" in active and ("body_reference" in src or (job/"body-reference.json").exists()
+                            or any(r["part"].lower() in ("skin","body") for r in (src.get("mesh") or {}).get("draws",[]))):
+        c.attempt("H03",chest.inspect_chest,job,spec,src,mod)
     c.attempt("H04",garment.structure,spec,data)
     c.attempt("H05",garment.layers,spec,data,mod)
     material_spec = spec
@@ -448,6 +460,17 @@ def next_steps(report,spec,src):
         if not failures:
             continue
         action = "repair"
+        if stage=="H03":
+            chest_rows=[r for r in failures if r["check"].startswith("chest/") or r["check"]=="inspect_chest"]
+            if chest_rows:
+                steps.append(dict(action="repair",stage=stage,
+                    task="확대 전 독립 피부와 같은 자세에서 흉골·명치 깊이를 복원하고 양쪽 가슴만 확대해 재검사"
+                         if any(r["status"]=="failed" for r in chest_rows) else
+                         "확대 전 body-reference.json과 후보 skin 드로우의 자세·단위·범위를 확인한 뒤 다시 bind",
+                    checks=[r["check"] for r in chest_rows]))
+                failures=[r for r in failures if r not in chest_rows]
+                if not failures:
+                    continue
         if stage in ("H02","H06"):
             issues=[r for r in failures if r["check"].startswith("fabric") or "fabric_id" in str(r.get("evidence",""))]
             if issues:
@@ -550,8 +573,11 @@ def panel_build(config, ini, out):
 
 
 def cli():
+    if sys.argv[1:2]==["supervise"]:
+        import supervisor
+        return supervisor.cli(sys.argv[2:])
     p = argparse.ArgumentParser()
-    p.add_argument("action",choices="design analyze plan refine survey bind measure diff feet fit-shoes fit-library fabric surface run resume status preflight generate draft panel review promote advance control audit install observe restore".split())
+    p.add_argument("action",choices="design analyze plan refine survey bind measure diff chest feet fit-shoes fit-library fabric surface run resume status preflight generate draft panel review promote advance control audit install observe restore".split())
     p.add_argument("--product-url",help="public figure page for design, plan, refine or analyze")
     p.add_argument("--captures",action="append",help="design: capture path or glob for one candidate")
     p.add_argument("--goal",help="optional target description for source-only analysis")
@@ -588,8 +614,13 @@ def cli():
         a='design'
     elif args.input:
         args.input=Path(args.input)
+    if a=="chest":
+        need(args.input and args.mesh,"chest BEFORE.json CANDIDATE_DIR --mesh CANDIDATE.json")
+        c=Checks(["H03"])
+        c.attempt("H03",chest.check,load(job),load(args.mesh),args.input)
+        print(json.dumps(c.rows["H03"],indent=2,ensure_ascii=False))
+        return 0 if c.result()["allowed"] else 2
     if a=='design':
-        import design
         need(args.product_url and not args.local_only and not args.local_fabric,'design needs a public product URL and subscription')
         print(json.dumps(design.study(job,args.product_url,args.goal or '상품 의상 재현',args.captures,
                                       args.mesh,args.retry_direction),ensure_ascii=False))
@@ -709,6 +740,8 @@ def cli():
         need(active is not False,"another revision is active, use status or refine --previous")
     if a in ("control","advance"):
         import controller
+        from supervisor_lock import active as supervised
+        need(not supervised(job),"supervisor is already running control, use supervise status or pause")
         return controller.run(sys.modules[__name__],job,args)
     if a=="status":
         print(json.dumps(dict(candidate=load(job/"candidate.json").get("id") if (job/"candidate.json").exists() else None,

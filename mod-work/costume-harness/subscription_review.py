@@ -61,19 +61,26 @@ def run(packet,timeout):
     return ask(prompt,pictures,schema(),timeout)
 
 
-def ask(prompt,pictures,output_schema,timeout,*,text_only=False,search=False):
-    need(not search or (text_only and not pictures),"web research accepts public product metadata only")
+def subscription(root,timeout):
     exe=shutil.which("codex")
-    need(exe and (pictures or text_only),"Codex CLI or review images missing")
+    need(exe,"Codex CLI missing")
     env={k:v for k,v in os.environ.items() if k.upper() not in {
         "OPENAI_API_KEY","CODEX_API_KEY","OPENAI_BASE_URL","OPENAI_API_BASE",
         "CODEX_THREAD_ID","CODEX_SESSION_ID","CODEX_INTERNAL_ORIGINATOR_OVERRIDE"}}
+    login=subprocess.run([exe,"login","status"],cwd=root,env=env,capture_output=True,
+                         encoding="utf8",errors="replace",timeout=min(15,timeout))
+    need(login.returncode==0 and "Logged in using ChatGPT" in login.stdout+login.stderr,
+         "ChatGPT subscription login required")
+    return exe,env
+
+
+def ask(prompt,pictures,output_schema,timeout,*,text_only=False,search=False,cancel=None):
+    need(not search or (text_only and not pictures),"web research accepts public product metadata only")
+    need(pictures or text_only,"Codex CLI or review images missing")
     with tempfile.TemporaryDirectory(prefix="costume-review-") as folder:
         root=Path(folder)
+        exe,env=subscription(root,timeout)
         options=dict(cwd=root,env=env,capture_output=True,encoding="utf8",errors="replace")
-        login=subprocess.run([exe,"login","status"],timeout=min(15,timeout),**options)
-        need(login.returncode==0 and "Logged in using ChatGPT" in login.stdout+login.stderr,
-             "ChatGPT subscription login required")
         save(root/"schema.json",output_schema)
         cmd=[exe,"exec","--ephemeral","--ignore-user-config","--no-read-memories","--no-subagents",
              "--sandbox","read-only","--web-search","live" if search else "disabled","--skip-git-repo-check",
@@ -84,7 +91,26 @@ def ask(prompt,pictures,output_schema,timeout,*,text_only=False,search=False):
             name=f"{i}{path.suffix}"
             shutil.copyfile(path,root/name)
             cmd.extend(["--image",name])
-        proc=subprocess.run(cmd+["-"],input=prompt,timeout=timeout,**options)
+        if cancel is None:
+            proc=subprocess.run(cmd+["-"],input=prompt,timeout=timeout,**options)
+        else:
+            from maker import terminate
+            need(not search and not cancel(),"interrupted")
+            flags=dict(creationflags=subprocess.CREATE_NO_WINDOW) if os.name=="nt" else dict(start_new_session=True)
+            worker=subprocess.Popen(cmd+["-"],cwd=root,env=env,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE,encoding="utf8",errors="replace",**flags)
+            end=time.monotonic()+timeout
+            try:
+                while True:
+                    need(not cancel() and time.monotonic()<end,"interrupted or timeout")
+                    try:
+                        _,errors=worker.communicate(prompt,timeout=.5)
+                        break
+                    except subprocess.TimeoutExpired:
+                        prompt=None
+                proc=subprocess.CompletedProcess(cmd,worker.returncode,stderr=errors)
+            finally:
+                terminate(worker)
         if proc.returncode:
             raise ValueError("subscription review unavailable: "+proc.stderr[-360:])
         response=load(root/"response.json")

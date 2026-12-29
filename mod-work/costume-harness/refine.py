@@ -96,6 +96,8 @@ def carry(job, previous_job, frozen):
     shutil.copytree(parent,job/"work",dirs_exist_ok=True)
     need(tree(job/"work")==files,"revision copy changed")
     save(job/"parent.json",dict(job=str(previous_job),candidate=identity,files=files))
+    import convergence
+    convergence.carry(previous_job,job)
     return src
 
 

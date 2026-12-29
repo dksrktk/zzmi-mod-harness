@@ -10,6 +10,7 @@ import garment
 import refine
 import release
 import subscription_review
+import convergence
 
 PROFILE = ROOT / "preferences.md"
 TEXT = {"type":"string"}
@@ -24,7 +25,11 @@ def choice(*values):
 
 BRIEF = obj(intent=TEXT, priorities=TEXT,
             parts=rows(part=TEXT, observed=TEXT, preserve=TEXT, build=TEXT, verify=TEXT))
-CRITIQUE = obj(overall=TEXT, checks=rows(view=TEXT,part=TEXT,observation=TEXT,
+NUM={"type":"number"}
+QUALITY=obj(preservation=NUM,similarity=NUM,silhouette=NUM,details=NUM,stability=NUM)
+METRICS=rows(name=TEXT,unit=choice("ratio","degree","count","unseen"),basis=TEXT,target=NUM,
+             value=NUM,tolerance=NUM,confidence=choice("high","medium","low"),regression=TEXT)
+CRITIQUE = obj(overall=TEXT,quality=QUALITY, checks=rows(view=TEXT,part=TEXT,observation=TEXT,metrics=METRICS,
                progress=choice("initial","better","same","worse","unknown"),
                verdict=choice("match","defect","uncertain")),regression=TEXT)
 DECISION = obj(action=choice("revise","recapture","ready"),reason=TEXT,keep=TEXT,
@@ -40,6 +45,13 @@ wear.temporal이 있으면 영상별 시각을 명시하고 팔과 자유단의 
 각 part마다 사진 번호와 관찰, 보존할 것, 제작 방법, 실패를 알아볼 구체적 시점과 비교 기준을 정한다.
 기준작과 목표 사진을 혼동하지 말고 불확실하면 필요한 추가 관찰을 적는다. parts의 ID는 한 번씩 모두 쓴다."""
 CRITIC = """작업자에게 매번 수정 지시를 하던 사용자의 관점에서 결과를 냉정하게 대조한다.
+quality의 다섯 항목은 보존 조건, 원본 전체 유사도, 실루엣, 디테일·재질, 확인 가능한 안정성을 각각 0~100점으로 별도 평가한다.
+각 비교의 metrics에는 독립적인 형태·무늬 속성별로 한 행을 쓴다. 트임 길이/몸통 길이, 앞판 폭/허리 폭,
+반점 크기/원단 폭 및 밀도, 끈 각도와 곡률, 리본 길이/목 너비 등을 구분한다. ratio는 비율(1=100%).
+첫 사진의 target과 현재 value는 동일 기준점을 사용하고 basis에 양끝과 분모, tolerance에는 판독 오차를 적는다.
+lockedTargets의 모든 기존 속성을 포함하고 name·basis·목표·오차를 그대로 재사용한다. 바뀐 결함은 regression에 이전 대비 구체적 근거가 필요하다.
+근거가 없으면 none. 판독 불가 시 unseen, confidence=low, 수치칸은 0. 사진에서 실측 mm를 만들지 않는다.
+속성별 허용 범위 안이면 유지하고 다른 실제 결함이 없으면 match. 숫자로 표현할 수 없는 관찰은 observation에 쓴다.
 먼저 전신에서 눈에 걸리는 점과 원본의 인상 차이를 찾고 각 국소 비교로 검증한다.
 photos는 디자인 근거, reference는 시점별 비교 자료(기존작일 수 있음), baseline은 보존 기준, previous는 직전 시도,
 current는 검수 대상이다. 기존 실패를 정답으로 삼지 않는다. 각 views의 regions에 지정된 (view,part)마다
@@ -95,7 +107,10 @@ def context(job,frozen,options=(False,False,None,lambda:False)):
     return info,images
 
 def validate(schema,answer):
-    if schema["type"]=="object":
+    if schema["type"]=="number":
+        from common import number
+        number(answer)
+    elif schema["type"]=="object":
         for k,s in schema["properties"].items():
             validate(s,answer[k])
     elif schema["type"]=="array":
@@ -130,7 +145,7 @@ def request(job,role,instruction,inputs,pictures,schema,check,execute,retry,unti
             import run_limits
             with run_limits.reserve(job,role,timeout,stopped=stopped if role.startswith("wear-") else None) as allowed:
                 answer=subscription_review.ask(prompt,pictures,schema,allowed,**(
-                    dict(text_only=True,search=True) if search else {}))
+                    dict(text_only=True,search=True) if search else dict(cancel=stopped) if role=="sculpt" else {}))
             validate(schema,answer)
             check(answer)
             need([sha(p) for p in pictures]==hashes,"images changed during direction")
@@ -221,15 +236,20 @@ def hold(reason,progress):
 
 def limit_round(progress,opinion,decision,stamp,src,failures):
     """Count one attempt per part, even if it appears in several views."""
-    progress["rounds"]+=1
+    if decision["action"]=="revise":
+        progress["rounds"]+=1
     by_part={}
     for item in opinion["checks"]:
         by_part.setdefault(item["part"],[]).append(item)
-    pending={t["part"] for t in decision["tasks"]}
+    pending={t["part"] for t in decision["tasks"] if decision["action"]=="revise"
+             and t.get("action")!="recapture"}
+    detailed={t["part"] for t in decision["tasks"] if t.get("adjust")}
     counts=progress["attempts"]
     stale=progress["stale"]
     paused=progress["paused"]
     for part in pending:
+        if part in detailed:
+            continue
         if part in paused:continue
         unresolved=sorted(r["view"] for r in by_part[part] if r["verdict"]!="match")
         before=progress["issues"].get(part)
@@ -237,16 +257,18 @@ def limit_round(progress,opinion,decision,stamp,src,failures):
         stale[part]=stale.get(part,0)+1 if before==unresolved and not improved else 0
         if stale[part]>=2:
             paused[part]="같은 부위와 시점에서 두 번 연속 개선 근거 없음"
-        elif counts.get(part,0)>=3 or progress["rounds"]>3:
+        elif counts.get(part,0)>=3 and (not improved or counts[part]>=6):
             paused[part]="부위별 수정 또는 전체 재평가 3회 도달"
         else:
             counts[part]=counts.get(part,0)+1
         progress["issues"][part]=unresolved
-    for part in set(progress["issues"])-pending:
+    capturing={t["part"] for t in decision["tasks"] if t.get("action")=="recapture"}
+    for part in set(progress["issues"])-pending-capturing:
         progress["issues"].pop(part)
         stale.pop(part,None)
-    remaining=[t for t in decision["tasks"] if t["part"] not in paused]
-    score=[sum(len(v) for v in failures.values()),len(decision["tasks"])]
+    remaining=[t for t in decision["tasks"] if t["part"] not in paused or t.get("adjust")
+               or t.get("action")=="recapture" or decision["action"]=="recapture"]
+    score=convergence.objective(opinion,failures)
     best=progress.get("best")
     changes={r["progress"] for r in opinion["checks"]}
     if not best or ("worse" not in changes and (score<best["score"] or (score==best["score"] and "better" in changes))):
@@ -254,12 +276,15 @@ def limit_round(progress,opinion,decision,stamp,src,failures):
                               files=digest(src.get("files",{})))
     elif "worse" in changes or score>best["score"]:
         decision=dict(decision,restartFrom=best,workCopy="direction/recovery/"+stamp)
-    if paused and not remaining:
+    if decision["action"]=="held":
+        return decision
+    if paused and not remaining and decision["action"]!="ready":
         return dict(hold("미해결 부위 자동 수정 보류",progress),
                     **{k:decision[k] for k in ("restartFrom","workCopy") if k in decision})
-    if paused:
+    if paused and remaining:
         defects={(r["view"],r["part"]) for r in opinion["checks"] if r["verdict"]=="defect"}
-        action="revise" if any((t["view"],t["part"]) in defects for t in remaining) else "recapture"
+        action="revise" if any((t["view"],t["part"]) in defects and t.get("action")!="recapture"
+                               for t in remaining) else "recapture"
         return dict(decision,action=action,paused=paused,tasks=remaining)
     return decision
 
@@ -280,11 +305,12 @@ def assess(job,frozen,src,data,failures,execute=False,retry=False,until=None,sto
                      baselineChart=info.get('baselineChart'),scope=info['refine'])
         audit=design.assess(job,details,images[:ref_count],
             {v['view']:images[v['current']-1] for v in views},options,src.get('mesh'),Path(src['mod']))
-    stamp=digest([src["id"],info,views,hashes,failures,plan]+([audit] if audit else []))
-    scope=digest([info,plan,bool(src.get("diagnostic"))])
-    evidence=digest([views,hashes,audit['hashes']] if audit else [views,hashes])
-    signatures={digest([v["view"],r["part"]]):digest([v["pose"],r,hashes[v["reference"]-1],hashes[v["current"]-1]])
-                for v in views for r in v["regions"]}
+    scope=digest([frozen["spec"]["outfit"],frozen["spec"]["source"],bool(src.get("diagnostic"))])
+    crops=convergence.regions(data["shots"],wear={(v["view"],r["part"]):r.get("wear")
+                              for v in views for r in v["regions"]})
+    signatures={k:convergence.signature(r) for k,r in crops.items()}
+    stamp=digest([src["id"],info,views,hashes,signatures,failures,plan]+([audit] if audit else []))
+    evidence=digest([signatures,audit["hashes"] if audit else None])
     history=job/"direction"/"rounds"
     path=history/(stamp+".json")
     previous=None
@@ -307,27 +333,53 @@ def assess(job,frozen,src,data,failures,execute=False,retry=False,until=None,sto
                      and sha(p)==item["sha"],"missing previous capture")
                 images.append(p)
                 view["previous"]=len(images)
+    inherited=job/"direction"/"inherited.json"
     progress=deepcopy(old.get("progress",{}))
-    if progress.get("context")!=scope:
-        progress=dict(context=scope,rounds=0,attempts={},stale={},issues={},paused={},seen=[])
+    if progress.get("lineage")!=scope and not src.get("diagnostic") and inherited.exists():
+        progress=load(inherited)
+    if progress.get("lineage")!=scope:
+        progress=dict(lineage=scope,context=scope,rounds=0,attempts={},stale={},issues={},paused={},seen=[])
+    feedback=digest(info["latest"])
+    new_request=progress.get("feedback") not in (None,feedback)
+    if new_request:
+        progress.pop("best",None)
+        progress.pop("archive",None)
+    progress["feedback"]=feedback
     blocked=None
-    if progress["rounds"]>=4 or (progress["paused"] and prior["action"]=="held"):
-        blocked=hold("자동 재평가 종료",progress)
-    elif evidence in progress["seen"]:
+    same_request=not new_request and progress.get("goal")==info["goal"]
+    progress["goal"]=info["goal"]
+    all_fixed=all(k in progress.get("accepted",{}) and convergence.reusable(progress["accepted"][k],r)
+                  for k,r in crops.items())
+    if same_request and evidence in progress["seen"] and not all_fixed:
         blocked=hold("이미 검토한 화면과 착장으로 되돌아옴",progress)
+    if same_request and prior and prior["action"]=="held" and progress["paused"] and all(
+            r["part"] in progress["paused"] for r in crops.values()):
+        blocked=hold("자동 재평가 종료",progress)
+    if new_request:
+        for part in info["parts"]:
+            if part in info["latest"] or len(info["parts"])==1:
+                progress["paused"].pop(part,None)
+                progress["stale"].pop(part,None)
+                progress["attempts"].pop(part,None)
+                for key,r in progress.get("regions",{}).items():
+                    if r["part"]==part:
+                        for store in ("plateau","recaptures","accepted"):
+                            progress.get(store,{}).pop(key,None)
+                progress["attributes"]={k:r for k,r in progress.get("attributes",{}).items() if r["part"]!=part}
     facts=dict(info,views=views,plan=plan,diagnostic=bool(src.get("diagnostic")))
+    facts["lockedTargets"]=[{k:r[k] for k in ("part","view","name","target","basis","unit","tolerance","locked") if k in r}
+                            for r in progress.get("attributes",{}).values() if "target" in r and
+                            crops.get(digest([r["view"],r["part"]]),{}).get("basis")==r["basis_key"]]
     if audit:facts['designIssues']=audit['issues']
     if blocked:
         opinion,decision={"checks":[]},blocked
     else:
         fixed=[]
-        if old.get("progress",{}).get("context")==scope:
-            pending={(r["view"],r["part"]) for r in prior["tasks"]}
-            for r in old["opinion"]["checks"]:
-                key=digest([r["view"],r["part"]])
-                if (r["verdict"]=="match" and (r["view"],r["part"]) not in pending
-                        and key in signatures and signatures[key]==old["signatures"].get(key)):
-                    fixed.append(dict(r,progress="same"))
+        if progress.get("accepted"):
+            for key,r in progress.get("accepted",{}).items():
+                changed_intent=new_request and (r["check"]["part"] in info["latest"] or len(info["parts"])==1)
+                if not changed_intent and key in crops and convergence.reusable(r,crops[key]):
+                    fixed.append(dict(r["check"],progress="same",reused=True))
         if fixed:
             pairs-={(r["view"],r["part"]) for r in fixed}
             facts["views"]=[dict(v,regions=[r for r in v["regions"] if (v["view"],r["part"]) in pairs])
@@ -337,11 +389,21 @@ def assess(job,frozen,src,data,failures,execute=False,retry=False,until=None,sto
             opinion,decision=judge(job,frozen,src,data,failures,options,info,facts,images,pairs,prior)
             opinion["checks"].extend(fixed)
         else:
-            opinion,decision=dict(checks=fixed),hold("비교 영역에 새 증거 없음",progress)
+            opinion=dict(checks=fixed,quality=old.get("opinion",{}).get("quality",{}))
+            decision=dict(action="ready",reason="같은 조건에서 이미 합격한 영역",tasks=[])
         if audit:
             opinion,decision=deepcopy(opinion),deepcopy(decision)
             design.integrate(opinion,decision,audit)
         if not src.get("diagnostic"):
+            decision=convergence.adjudicate(job,opinion,decision,progress,crops,facts,images,options)
+            accepted=progress.setdefault("accepted",{})
+            pending={(t["view"],t["part"]) for t in decision["tasks"]}
+            for r in opinion["checks"]:
+                key=digest([r["view"],r["part"]])
+                if r["verdict"]=="match" and (r["view"],r["part"]) not in pending and key in signatures:
+                    accepted[key]=dict(check=r,signature=signatures[key])
+                else:
+                    accepted.pop(key,None)
             progress["seen"].append(evidence)
             decision=limit_round(progress,opinion,decision,stamp,src,failures)
     record=dict(round=stamp,previous=previous,candidate=src["id"],decision=decision,opinion=opinion,
@@ -393,6 +455,7 @@ def judge(job,frozen,src,data,failures,options,info,facts,images,pairs,prior):
             dict(view=v,part=p,change="같은 버전과 착장으로 재촬영",verify=str(s),alternative="해당 부위가 보이는 다른 원본 선택")
             for (v,p),s in gaps.items()])
     def critic(answer):
+        need(all(0<=v<=100 for v in answer["quality"].values()),"invalid comparison rating")
         found=[(r["view"],r["part"]) for r in answer["checks"]]
         need(len(found)==len(pairs) and set(found)==pairs,"incomplete critique coverage")
     opinion=request(job,"critic",CRITIC,facts,images,CRITIQUE,critic,*options)
@@ -443,7 +506,7 @@ def tasks(record):
     tasks=[]
     for task in decision["tasks"]:
         finding=findings[task["view"],task["part"]]
-        action="recapture" if finding["verdict"]=="uncertain" else decision["action"]
+        action=task.get("action","recapture" if finding["verdict"]=="uncertain" else decision["action"])
         tasks.append(dict(task,action=action,observation=finding["observation"]))
     return dict(decision,tasks=tasks)
 

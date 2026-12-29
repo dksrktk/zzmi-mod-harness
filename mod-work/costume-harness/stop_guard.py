@@ -198,6 +198,16 @@ def parked(state):
     for entry in state["jobs"].values():
         job=Path(entry)
         try:
+            if (job/"supervisor.json").exists():
+                from supervisor_lock import active
+                run=load(job/"supervisor.json")
+                if (run.get("owner")==state["started"] and run.get("phase") in
+                        ("starting","checking","checked","making","checking_edits","rechecking",
+                         "capturing","evaluating","sculpting")
+                        and not (job/"pause.json").exists() and not (job/"superseded.json").exists()
+                        and run.get("candidate")==load(job/"candidate.json")["id"] and active(job)):
+                    reasons.append("자율 제작 실행 중")
+                    continue
             status=load(job/"control.json")
             report=load(job/"result.json")
             if (job/"control.json").stat().st_mtime_ns<state["started"]:
@@ -277,6 +287,10 @@ def handle(event):
                        repeats=state["repeats"] if resume else 0,signature=state.get("signature") if resume else None))
         return dict(hookSpecificOutput=dict(hookEventName=kind,
                     additionalContext=REFINE_CONTEXT if scope=="refine" else CONTEXT))
+    if kind=="Interrupt" and state.get("mode")=="waiting" and "자율 제작" in state.get("issue",""):
+        state.update(mode="interrupted")
+        save(path,state)
+        return {}
     if state.get("mode") not in ACTIVE:
         return {}
     if kind=="Interrupt":

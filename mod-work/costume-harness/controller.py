@@ -17,6 +17,9 @@ import stop_guard
 import footwear
 import subscription_review
 import direction
+from contextvars import ContextVar
+
+pause_requested=ContextVar("pause_requested",default=None)
 
 
 def decide(report):
@@ -54,6 +57,9 @@ def decide(report):
 
 
 def stopped():
+    pause=pause_requested.get()
+    if pause and pause():
+        return True
     session=os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SESSION_ID")
     path=stop_guard.session_file(session) if session else None
     return path and path.exists() and load(path).get("mode") in ("direct","interrupted")

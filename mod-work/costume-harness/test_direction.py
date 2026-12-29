@@ -58,7 +58,8 @@ class ArtDirection(unittest.TestCase):
                 dict(part="skirt",observed="hem",preserve="length",build="pleats",verify="front")])
         if schema is d.CRITIQUE:
             self.assertNotIn("simulated pleats",prompt)
-            return dict(overall="overall",regression="hem",checks=[dict(pair,observation="hem",progress="same",
+            return dict(overall="overall",regression="hem",quality={k:70 for k in d.QUALITY["properties"]},
+                        checks=[dict(pair,observation="hem",progress="same",metrics=[],
                 verdict={"ready":"match","revise":"defect","recapture":"uncertain"}[self.action])])
         return dict(action=self.action,reason="pleats",keep="length",tasks=[] if self.action=="ready" else [
             dict(pair,change="correct folds",verify="same front",alternative="inspect UV")])

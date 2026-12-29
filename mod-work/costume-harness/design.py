@@ -6,6 +6,7 @@ import figure
 
 BODY_POLICY="""신규 제작·이식·종합 개선에서는 체형 재설계가 기본 작업 범위다. 얼굴·고유 인상·피부 특성·작화 스타일은 유지한다.
 원본의 매력과 전신 균형을 살리도록 가슴·흉곽·허리·골반·엉덩이·허벅지의 비율, 위치, 깊이와 곡선을 적극적으로 설계한다.
+가슴 확대 전 흉골과 명치의 중앙선을 고정하고 양쪽 부착선에서 확대량을 부드럽게 줄인다. H03에서 확대 전 독립 피부와 대조한다.
 기준 바디는 변경 전 비교 자료다. 기준 파일이 있다는 이유, 캐릭터 이름, 작업자가 작성한 초안만으로 체형을 고정하지 않는다.
 사용자가 직접 확정하거나 유지하도록 지정한 바디와 부위만 고정한다. 최신 지시가 우선이며 부분 수정은 요청 범위를 지킨다.
 자세·렌즈·옷의 착시와 실제 체형 차이를 구분한다. 실제 비율 차이가 실루엣을 해치면 옷으로 덮지 말고 독립 바디부터
@@ -52,9 +53,8 @@ def production(job,spec,info,images,options):
     info['construction']=plan
     plan_body(job,spec,info,images,options)
 
-def plan_body(job,spec,info,images,options):
+def body_reference(job,spec):
     import mesh_checks
-    plan=info['construction']
     body_file=job/'body-reference.json'
     baseline=spec.get('body_reference') or (load(body_file) if body_file.exists() else None)
     if not baseline:
@@ -63,11 +63,16 @@ def plan_body(job,spec,info,images,options):
         except (ValueError,KeyError,OSError):
             try:baseline=mesh_checks.from_reference(spec['baseline'],spec)
             except (ValueError,KeyError,OSError):baseline=None
+    return baseline
+
+def plan_body(job,spec,info,images,options):
+    plan=info['construction']
+    baseline=body_reference(job,spec)
     if baseline:
         try:
             chart=silhouette(job,baseline,Path(baseline['root']),options[0])
         except ValueError:
-            if spec.get('body_reference') or body_file.exists():raise
+            if spec.get('body_reference') or (job/'body-reference.json').exists():raise
         else:
             images.append(chart)
             info['baselineChart']=len(images)
@@ -134,16 +139,31 @@ def retain_views(job,paths):
         shots[f'view{i}']=target
     return shots
 
+def skin_draws(layout):
+    import re
+    return [r for r in layout['draws'] if r['part'].lower() in ('skin','body')
+            and not re.search('hair|tail|face|brow|lash|outfit',r['section'],re.I)]
+
+def skin_geometry(layout,root):
+    import mesh_checks
+    import numpy as np
+    pos,faces=[],[]
+    offset=0
+    for draw in skin_draws(layout):
+        _,v,f=mesh_checks.geometry(root,draw,layout['scale_mm'])
+        pos.append(v[:,[0,2,1]]*[1,1,-1])
+        faces.append(f+offset)
+        offset+=len(v)
+    need(pos,'no independent skin geometry for body inspection')
+    return np.vstack(pos),np.vstack(faces)
+
 def silhouette(job,layout,root,execute):
     """Orthographic skin sections from actual draw ranges, including disconnected feet."""
-    import re
     import numpy as np
     from PIL import Image,ImageDraw
     from common import child
-    import mesh_checks
     from footwear import body_sections as lab
-    draws=[r for r in layout['draws'] if r['part'].lower() in ('skin','body')
-           and not re.search('hair|tail|face|brow|lash|outfit',r['section'],re.I)]
+    draws=skin_draws(layout)
     need(draws,'no independent skin geometry for body inspection')
     key=digest(['auto-fit-v2',layout['scale_mm'],draws,[(sha(child(root,r['ib'])),sha(child(root,r['vb']))) for r in draws]])
     path=job/'contours'/(key+'.png')
@@ -153,15 +173,8 @@ def silhouette(job,layout,root,execute):
         need(sha(path)==a['sha'],'skin chart changed')
         return path
     need(execute,'generate skin contours first')
-    pos,faces=[],[]
-    offset=0
-    for draw in draws:
-        _,v,f=mesh_checks.geometry(root,draw,layout['scale_mm'])
-        pos.append(v[:,[0,2,1]]*[1,1,-1])
-        faces.append(f+offset)
-        offset+=len(v)
-    v=np.vstack(pos)
-    edges=lab.edge_sets(v,np.vstack(faces))
+    v,faces=skin_geometry(layout,root)
+    edges=lab.edge_sets(v,faces)
     bottom,top=v[:,1].min(),v[:,1].max()
     height=top-bottom
     need(height>0,'empty skin height')
