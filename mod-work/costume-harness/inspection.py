@@ -10,6 +10,7 @@ import reference_fabrics
 
 
 def survey(job, frozen, *, subscription=False, retry_fabric=False):
+    job=job.resolve()
     spec = frozen["spec"]
     media = frozen["media"]
     need(garment.catalog(spec["source"]) == media, "source inventory changed")
@@ -49,13 +50,24 @@ def survey(job, frozen, *, subscription=False, retry_fabric=False):
             html.append(f'<figure>{caption} · 읽기 실패</figure>')
     html.append('</main>')
     fabrics={}
+    developed={}
     if reference_fabrics.enabled(spec):
         try:
-            if subscription and not errors:
+            if subscription and not errors and (not spec.get('direction') or all(r['outfit'] for r in rows)):
                 import fabric_analysis
+                if spec.get('direction'):
+                    import wear,controller
+                    until=load(job/'schedule.json')['until'] if (job/'schedule.json').exists() else None
+                    record=wear.analyze(job,frozen,True,False,until,controller.stopped)
+                    if record and record.get('videos'):
+                        html.append('<p><a href="video-report.html">원본 영상 구간별 동작·소재 관찰</a></p>')
                 fabric_analysis.analyze(job,frozen,labels,retry_fabric)
             fabrics=reference_fabrics.collect(job,frozen,dict(sources=list(labels.values()),
                 observations=reference_fabrics.observations(job)),preliminary=True)
+            if not errors:
+                import fabric_finish
+                developed=(fabric_finish.develop(job,frozen,fabrics,retry_fabric) if subscription
+                           else fabric_finish.recorded(job,fabrics))
             if spec.get('surface') and subscription and not errors and any(x['outfit']==spec['outfit'] for x in rows):
                 import surface
                 details=surface.prepare(job,frozen,fabrics,retry_fabric)
@@ -64,7 +76,22 @@ def survey(job, frozen, *, subscription=False, retry_fabric=False):
                     html.append('<p>'+escape(name+' · '+', '.join(info['features'])+' · '+info['reason'])+'</p>')
             html.append('<h2>부위별 원단 후보</h2>')
             for pid,row in fabrics.items():
-                html.append('<h3>'+escape(pid)+'</h3>')
+                title=pid+(' · '+row['label'] if row.get('label') else '')
+                html.append('<h3>'+escape(title)+'</h3>')
+                if pid in developed:
+                    trial=developed[pid]
+                    state='가공 표본 후보' if trial['state']=='candidate' else '가공 보류'
+                    html.append('<h4>'+state+'</h4><p>'+escape(trial['reason'])+'</p>')
+                    if trial.get('sheet'):
+                        url=escape(Path(trial['sheet']).as_uri())
+                        html.append(f'<a href="{url}"><img style="height:auto;max-width:100%" src="{url}" alt="원본과 가공 전후 대조"></a>')
+                    html.append('<p>직접 일치 검색 결과</p>')
+                if row.get('photo'):
+                    html.append('<p>'+escape(row['photo']+' · '+str(row['sample'])+' · '+
+                        ('표본과 검색어 대조' if row['mode']=='crop' else '표본 부족으로 검색어만 사용'))+'</p>')
+                    if row.get('detail'):
+                        url=escape(Path(row['detail']).as_uri())
+                        html.append(f'<img style="width:140px;height:110px;object-fit:contain" src="{url}" alt="미세 표본">')
                 if row.get('hypotheses'):
                     html.append('<p>'+escape(' · '.join(row['hypotheses']))+'</p>')
                     html.append('<p>'+escape(row.get('recommended') or '선정 보류')+' — '+escape(' '.join(row['notes']))+'</p>')
@@ -78,9 +105,9 @@ def survey(job, frozen, *, subscription=False, retry_fabric=False):
         except (ValueError,KeyError,TypeError,IndexError,OSError,RuntimeError,ImportError) as exc:
             errors['fabric-search']=str(exc)
     (job/"survey.html").write_text("\n".join(html),encoding="utf8")
-    save(job/"survey.json",dict(media=rows,errors=errors,fabrics=fabrics))
+    save(job/"survey.json",dict(media=rows,errors=errors,fabrics=fabrics,developed=developed))
     return dict(total=len(rows),distinct=len(seen),unclassified=sum(not x["outfit"] for x in rows),
-                errors=errors, gallery=str(job/"survey.html"),fabrics=fabrics)
+                errors=errors, gallery=str(job/"survey.html"),fabrics=fabrics,developed=developed)
 
 
 def changed_files(old, new):
@@ -144,6 +171,9 @@ def measure(job, frozen, src):
                  body=dict(units="mm",measurements=body),observations=reference_fabrics.observations(job),shots=[])
     if reference_fabrics.enabled(spec) and (job/"fabric-survey.json").exists():
         draft["fabric_candidates"]=load(job/"fabric-survey.json")
+        if (job/'fabric-finish'/'results.json').is_file():
+            import fabric_finish
+            draft['developed_swatches']=fabric_finish.recorded(job,draft['fabric_candidates'])
     save(job/"measurements.draft.json",draft)
     save(job/"measured.json",dict(candidate=src["id"],maps=maps,errors=errors,
          changed=changed_files(frozen["baseline"],src["files"])))

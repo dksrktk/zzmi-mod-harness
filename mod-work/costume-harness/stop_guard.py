@@ -8,7 +8,7 @@ import time
 
 if __name__ == "__main__":
     sys.path.insert(0,str(Path(__file__).resolve().parent))
-from common import ROOT, STAGES, digest, load, need, save, sha, tree
+from common import ROOT, STAGES, DESIGN_FILES, digest, load, need, save, sha, tree
 
 WORKSPACE = ROOT.parents[1]
 STATES = ROOT/"turns"
@@ -137,6 +137,15 @@ def final_check(job, started, scope=None):
     need(digest(data)==result["measurements"],"measurements")
     packet=result["packet"]
     board=load(job/"blind.json")
+    if frozen["spec"].get("direction"):
+        design_files=DESIGN_FILES if frozen['spec'].get('design_review') else ()
+        for p in (ROOT/"preferences.md",job/"sources.json",job/"direction-feedback.txt",job/"wear.json",
+                  *(job/name for name in design_files)):
+            need(result["directionInputs"].get(p.name)==(sha(p) if p.exists() else None),"changed direction")
+        key_round=result["direction"]
+        need(key_round and board["direction"]==key_round and re.fullmatch("[0-9a-f]{64}",key_round),"direction")
+        record=load(job/"direction"/"rounds"/(key_round+".json"))
+        need(record["candidate"]==key and record["decision"]["action"]=="ready","unresolved visual review")
     need(board.get("comparison_digest")==digest({s["key"]:s for s in data["shots"]}),"visual evidence")
     need(re.fullmatch("[0-9a-f]{64}",packet) and digest(board)==packet,"review")
     for shot in board["shots"]:
@@ -206,6 +215,19 @@ def parked(state):
             reason=status["state"]
             if reason=="deadline" and status["until"]<=time.time():
                 reasons.append("마감")
+            elif reason=="held" and report.get("next") and report["next"][0]["action"]=="held":
+                step=report["next"][0]
+                if step.get("round"):
+                    issued=next(x for x in report["checks"]["H13"] if x["check"]=="subscription direction")
+                    if (report.get("direction")!=step["round"] or issued["status"]!="incomplete"
+                            or issued["evidence"]["action"]!="held"):
+                        return
+                    reasons.append("외형 재평가 보류")
+                else:
+                    import run_limits
+                    if not run_limits.exhausted(job):
+                        return
+                    reasons.append("구독 예산 소진")
             elif (reason in ("await_review","review_error","reviewing") and "H14" in report["blockers"]
                   and report["packet"] and not (job/("review-"+report["packet"]+".json")).exists()):
                 reasons.append("독립 검토 대기")
@@ -290,7 +312,8 @@ def handle(event):
     if state["lastChance"]:
         reason+="재시도 한도에 도달했다. 미완료 상태와 막힌 원인, 재개 지점을 사용자에게 보고하라. 완료 선언과 납품은 금지한다."
     else:
-        reason+=("원래 허용된 작업 범위에서 result.json의 next를 처리하고 advance로 재검증하라. "
+        reason+=("원래 허용된 작업 범위에서 result.json의 next를 처리하라. revise는 최신 사본을 실제로 고치고 "
+                 "recapture는 필요한 시점을 보완해 bind·measure·control로 다시 대조하라. "
                  "권한·검수·증거를 꾸미지 말고 사용자 중단이나 직접 수정 지시를 우선하라. "
                  "사용자 입력이 꼭 필요하면 질문 도구로 요청하라. 원래 요청의 도구 제한을 지켜라.")
     state.update(signature=signature,retry=digest(reason),issue=issue)

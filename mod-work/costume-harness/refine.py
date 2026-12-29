@@ -45,7 +45,10 @@ def record(job, frozen, report, data):
     shots=indexed(data["shots"],"key")
     for row in report["checks"]["H13"]:
         evidence=row.get("evidence")
-        if row["check"]=="visual coverage":
+        if row["check"] in ("visual coverage","subscription direction"):
+            continue
+        if row["check"].endswith(" wearing state") and isinstance(evidence,dict) and "mode" in evidence:
+            need(row["status"]=="clear","recapture baseline in matching state")
             continue
         need(isinstance(evidence,dict) and all(v.startswith("visual/") for v in evidence["invalid"]),
              "invalid baseline comparison "+row["check"])
@@ -87,17 +90,19 @@ def carry(job, previous_job, frozen):
     files=tree(parent)
     need(files==src["files"],"bind the latest edits in the previous job before continuing")
     need(not job.is_relative_to(parent) and not parent.is_relative_to(job),"overlapping revision")
-    for name in frozen["baseline"].keys()-files.keys():
-        child(job/"work",name).unlink()
+    if frozen["spec"]["scope"]=="refine":
+        for name in frozen["baseline"].keys()-files.keys():
+            child(job/"work",name).unlink()
     shutil.copytree(parent,job/"work",dirs_exist_ok=True)
     need(tree(job/"work")==files,"revision copy changed")
     save(job/"parent.json",dict(job=str(previous_job),candidate=identity,files=files))
+    return src
 
 
 def retain(job, frozen, files, context, revert=()):
     if context.get("diagnostic"):
         return
-    prev=load(job/"candidate.json")
+    prev=load(job/"candidate.json" if (job/"candidate.json").exists() else job/"parent.json")
     old=frozen["baseline"]
     if prev.get("diagnostic") and (job/"parent.json").exists():
         prev=load(job/"parent.json")

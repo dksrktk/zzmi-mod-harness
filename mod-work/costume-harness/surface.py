@@ -16,7 +16,7 @@ DETAILS=('rib','cable','channel','diamond','twill','stitch','motif')
 def identify(job,frozen,layout,found,retry=False,*,cached_only=False):
     spec=frozen['spec']
     need(garment.catalog(spec['source'])==frozen['media'],'changed references')
-    obs=indexed(reference_fabrics.observations(job),'part')
+    obs=reference_fabrics.observations(job)
     zones=indexed(layout['zones'],'id')
     images=[]
     def picture(p):
@@ -24,11 +24,12 @@ def identify(job,frozen,layout,found,retry=False,*,cached_only=False):
         return images.index(p)+1
     inputs={}
     for name,z in zones.items():
-        pid=z['part']
+        pid=reference_fabrics.material_key(z)
+        need(pid in found,'map surface to a surveyed material zone: '+pid)
         row=found[pid]
         need(row.get('selected') and row['selected']==row['ids'][0],'need active material selection '+pid)
-        o=obs[pid]
-        inputs[name]=dict(part=pid,photo=picture(garment.reference_file(spec['source'],o['name'],job)),
+        o=reference_fabrics.choose_observation(pid,obs)
+        inputs[name]=dict(part=pid,photo=picture(reference_fabrics.photo(job,spec,o)),
                           sheet=picture(Path(row['comparison'])),observed=o['finding'],
                           selection=row['selected'],comparison=row['notes'],geometry=z.get('geometry',''),
                           visible_width_mm=z.get('width_mm'),provided=z.get('provided',[]))
@@ -253,7 +254,12 @@ def process(frozen,plan,*,out=None,mod=None):
     cache={}
     results={}
     for prefix,(res,pid,key) in jobs.items():
-        recipe=plan['zones'][key] if key else next(r for name,r in plan['zones'].items() if zones[name]['part']==pid)
+        if key:
+            recipe=plan['zones'][key]
+        else:
+            matches=[r for name,r in plan['zones'].items() if zones[name]['part']==pid]
+            need(len({r['asset'] for r in matches})==1,'ambiguous material for unmapped panel '+pid)
+            recipe=matches[0]
         asset=recipe['asset']
         files,original=originals[res]
         if (res,asset) not in cache:
@@ -300,12 +306,12 @@ def process(frozen,plan,*,out=None,mod=None):
 def validate_plan(frozen,plan,found):
     layout=frozen['spec']['surface']
     for z in layout['zones']:
-        row=found[z['part']]
+        row=found[reference_fabrics.material_key(z)]
         need(row['selected'] and row['selected']==plan['zones'][z['id']]['asset'],
              'stale finish selection '+z['part'])
         if row.get('split_required'):
             need(all(not r.get('split_required') or r['split_required']!=row['split_required']
-                     or any(x['part']==p for x in layout['zones']) for p,r in found.items()),
+                     or any(reference_fabrics.material_key(x)==p for x in layout['zones']) for p,r in found.items()),
                  'shared material missing draw mapping')
 
 
@@ -337,6 +343,8 @@ def verify(c,job,frozen,found,mod):
     checked=set()
     for prefix,r in report['results'].items():
         c.test('H06','finished maps/'+prefix,True,dict(asset=r['asset'],draws=r['draws'],detail=r['detail'],files=r['files']))
-        checked.add(r['part'])
+        for z in plan['layout']['zones']:
+            if prefix=='Finish'+z['id']:
+                checked.add(reference_fabrics.material_key(z))
     save(job/'finish-verified.json',report)
     return checked

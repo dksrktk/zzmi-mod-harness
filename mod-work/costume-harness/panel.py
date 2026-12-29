@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from common import PANEL, indexed, need, read, sha
+from common import PANEL, indexed, load, need, read, sha
 from ini_toggle_inventory import inventory_bytes
 
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
@@ -218,18 +218,29 @@ def simulate(c, ini, spec):
                     c.test("H12",f"cycle/{var}/{peer}/{alt}",a[var]==values[0] and a[peer]==alt)
 
 
-def presentation(c, output, ini, spec, data):
+def presentation(c, output, ini, spec, data, label_hash=None):
     # Visibility is judged from the actual atlas by the reviewing session.
     style = data["panel"]
     need(style["theme_basis"].strip() and style["legibility"].strip(),"panel visual evidence")
     for name in ("preview.png","atlas.png"):
         c.test("H12",name,style[name]==sha(Path(output)/name))
+    generated={}
+    if label_hash:
+        p=Path(output)/"labels.json"
+        need(sha(p)==label_hash,"panel labels changed after binding")
+        manifest=load(p)
+        need(manifest["images"]=={name:sha(Path(output)/name) for name in ("preview.png","atlas.png")},
+             "labels refer to different panel images")
+        generated=manifest["labels"]
+        need(set(generated)=={p["var"] for p in spec["toggles"]},"generated label coverage")
     rows = indexed(style["rows"],"var")
     t = sections(ini)
     c.test("H12","labels",set(rows)=={p["var"] for p in spec["toggles"]})
     for p in spec["toggles"]:
         row = rows[p["var"]]
-        need(re.search("[가-힣]",row["label"]) and row["label"]==p["label"],"localized label")
+        label=p.get("label",generated.get(p["var"]))
+        need(label and re.search("[가-힣]",row["label"]) and row["label"]==label and
+             generated.get(p["var"],label)==label,"localized label missing or mismatched: "+p["var"])
         need(set(row["states"])==set(map(str,p["values"])) and all(row["states"].values()),"state labels")
         if p.get("binding"):
             c.test("H12",row["label"]+"/shortcut",

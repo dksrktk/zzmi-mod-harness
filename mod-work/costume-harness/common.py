@@ -6,6 +6,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent
 LAB = ROOT.parent / "gel-lab"
@@ -14,6 +15,7 @@ XXMI = SKILLS / "xxmi-modding/scripts"
 PANEL = SKILLS / "zzmi-panel/scripts"
 sys.path.insert(0, str(XXMI))
 STAGES = [f"H{i:02}" for i in range(1, 16)]
+DESIGN_FILES = ('product.json','supplement.json','construction.json','body-plan.json','body-reference.json')
 RANK = ["na", "clear", "incomplete", "invalid_reference", "failed"]
 
 
@@ -50,7 +52,14 @@ def save(path, value):
     data = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf8") as f:
         f.write(data + "\n")
-    os.replace(f.name, path)
+    # Windows readers can momentarily deny delete sharing during an atomic replace.
+    for attempt in range(8):
+        try:
+            os.replace(f.name,path)
+            break
+        except PermissionError as exc:
+            if getattr(exc,'winerror',None) not in (5,32,33) or attempt==7:raise
+            time.sleep(.025*2**attempt)
 
 
 def digest(value):

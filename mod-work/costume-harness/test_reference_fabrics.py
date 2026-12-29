@@ -12,6 +12,7 @@ from test_harness import fixture
 
 class ReferenceFabrics(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict('os.environ',CODEX_THREAD_ID='',CODEX_SESSION_ID=''))
         temp=TemporaryDirectory(dir=ROOT)
         self.addCleanup(temp.cleanup)
         self.root=Path(temp.name)
@@ -101,8 +102,9 @@ class ReferenceFabrics(unittest.TestCase):
     def test_vision_selection_replay_and_edit(self):
         self.begin()
         save(self.job/rf.INPUT,[])
-        first=dict(reviewer='analysis',parts=[dict(part='skirt',visible=True,image=1,view='front',
-            finding='반사와 주름',queries=['새틴','실크'],box=[0,0,900,900],sample=[50,100,600,650])])
+        first=dict(reviewer='analysis',parts=[dict(part='skirt',note='',materials=[
+            dict(zone='shell',label='겉감',image=1,view='front',finding='반사와 주름',
+                 queries=['새틴','실크'],box=[0,0,900,900],sample=[50,100,600,650])])])
         second=dict(reviewer='selector',parts=[dict(part='skirt',row=2,reason='두 번째 결')])
         with patch('subscription_review.ask',side_effect=[first,second]) as call:
             a=inspection.survey(self.job,self.plan,subscription=True)
@@ -118,6 +120,117 @@ class ReferenceFabrics(unittest.TestCase):
             self.assertEqual(rf.check(Checks(['H02']),self.job,self.plan,self.data),a['fabrics'])
             self.data['observations'][0]['fabric_pick']['asset']='fabricated'
             with self.assertRaisesRegex(ValueError,'stale'):rf.check(Checks(['H02']),self.job,self.plan,self.data)
+
+    def test_independent_layers(self):
+        self.begin()
+        save(self.job/rf.INPUT,[])
+        shell=dict(zone='shell',label='겉감',image=1,view='front',finding='유광 표면',
+                   queries=['새틴'],box=[0,0,900,900],sample=[50,100,350,550])
+        lining=dict(shell,zone='lining',label='안감',sample=[450,100,800,550])
+        lace=dict(shell,zone='lace',label='가장자리',queries=['레이스'],sample=[])
+        first=dict(reviewer='analysis',parts=[dict(part='skirt',note='',materials=[shell,lining,lace])])
+        detail=dict(reviewer='detail',parts=[dict(part='skirt::lace',sample=[10,600,12,800],reason='가는 띠')])
+        second=dict(reviewer='selector',parts=[dict(part='skirt::'+k,row=n,reason=k)
+                                                for k,n in [('lace',0),('lining',1),('shell',1)]])
+        development=dict(reviewer='planner',parts=[dict(part='skirt::lace',layers=[],reason='insufficient detail',limit='')])
+        with patch('subscription_review.ask',side_effect=[first,detail,second,development]) as call:
+            a=inspection.survey(self.job,self.plan,subscription=True)
+            self.assertFalse(a['errors'],a['errors'])
+            self.assertEqual(a['developed']['skirt::lace']['state'],'hold')
+            found=a['fabrics']
+            self.assertEqual(set(found),{'skirt::shell','skirt::lining','skirt::lace'})
+            self.assertEqual(len({r['manifest'] for r in found.values()}),3)
+            outer,inner,trim=[found['skirt::'+k] for k in ('shell','lining','lace')]
+            self.assertNotEqual(outer['sample'],inner['sample'])
+            self.assertNotEqual(outer['pool'],inner['pool'])
+            self.assertEqual(outer['selected'],inner['selected'])
+            self.assertTrue(outer['selected'])
+            self.assertTrue(trim['ids'])
+            self.assertEqual((trim['mode'],trim['state'],trim['selected']),('text','no_match',None))
+            self.assertIsNone(load(trim['manifest'])['reference']['crop'])
+            self.assertTrue(Path(trim['detail']).is_file())
+            self.assertEqual(inspection.survey(self.job,self.plan,subscription=True)['fabrics'],found)
+            self.assertEqual(call.call_count,4)
+        rows=rf.observations(self.job)
+        self.data['observations']=rows
+        c=Checks(['H02'])
+        self.assertEqual(rf.check(c,self.job,self.plan,self.data),found)
+        self.assertFalse(c.result()['allowed'])
+        rows.reverse()
+        rows[0]['fabric_alternative']='별도 자수'
+        self.assertEqual(rf.collect(self.job,self.plan,self.data),found)
+        rows[1]['fabric_pick']=rows[2]['fabric_pick']
+        with self.assertRaisesRegex(ValueError,'changed fabric pool'):
+            rf.collect(self.job,self.plan,self.data)
+        with self.assertRaisesRegex(ValueError,'stale'):
+            rf.check(Checks(['H02']),self.job,self.plan,self.data)
+
+    def test_alternate_weaves_keep_opacity_within_zone(self):
+        import fabric_analysis as fa
+        search,features,selection=rf.library()
+        alternatives=['검정 은은한 광택 니트 스타킹','블랙 반투명 나일론 스타킹','검정 매끈한 신축 저지']
+        packet=fa.pool(search,selection,features.load(),alternatives,None)
+        self.assertTrue(packet['results'])
+        self.assertTrue(all(r['alpha'] and r['coverage']<=.98 for r in packet['results']))
+        self.assertTrue(all('투명' in selection.parse(q)['traits'] for q in fa.material_queries(selection,alternatives)))
+        self.assertEqual(fa.material_queries(selection,['새틴']),['새틴'])
+        with self.assertRaisesRegex(ValueError,'conflicting opacity'):
+            fa.material_queries(selection,['반투명 레이스','불투명 안감'])
+
+    def test_manual_choice_preserves_other_zones_and_batches(self):
+        self.obs.update(fabric_query='새틴',fabric_id='PolyHaven/crepe_satin')
+        self.begin()
+        zones=[dict(zone='panel_'+str(i),label='패널',image=1,view='front',finding='광택',
+                    queries=['새틴'],box=[0,0,990,990],sample=[20+110*i,100,100+110*i,500])
+               for i in range(8)]
+        first=dict(reviewer='analysis',parts=[dict(part='skirt',note='',materials=zones)])
+        def voter(indices):
+            return dict(reviewer='selector',parts=[dict(part='skirt::panel_'+str(i),row=1,reason='광택') for i in indices])
+        with patch('subscription_review.ask',side_effect=[first,voter(range(1,7)),voter([7])]) as call:
+            a=inspection.survey(self.job,self.plan,subscription=True)
+            self.assertFalse(a['errors'],a['errors'])
+            self.assertEqual(call.call_count,3)
+        found=a['fabrics']
+        self.assertEqual(len(found),8)
+        self.assertEqual(found['skirt::panel_0']['selected'],self.obs['fabric_id'])
+        self.assertNotIn('hypotheses',found['skirt::panel_0'])
+        self.assertTrue(found['skirt::panel_7']['recommended'])
+        self.assertNotIn('zone',rf.manual(self.job)[0])
+        self.assertEqual(rf.observations(self.job)[0]['zone'],'panel_0')
+
+    def test_unique_material_samples(self):
+        import fabric_analysis as fa
+        samples=set()
+        row=dict(part='skirt',name='front.jpg',crop=[0,0,100,100])
+        fa.set_sample(row,[1,2,51,52],samples)
+        with self.assertRaisesRegex(ValueError,'reused'):
+            fa.set_sample(dict(row,zone='lining'),[1,2,51,52],samples)
+        with self.assertRaisesRegex(ValueError,'outside'):
+            fa.set_sample(dict(row,zone='trim'),[1,2,51,102],samples)
+        with self.assertRaisesRegex(ValueError,'material key'):
+            rf.material_key(dict(row,zone='trim::outside'))
+
+    def test_material_keys_in_finish_and_coverage(self):
+        import surface
+        layout=dict(zones=[dict(id='a',part='skirt',zone='shell'),dict(id='b',part='skirt',zone='lining')])
+        spec=dict(scope='new',parts=[dict(id='skirt',maps=dict(diffuse='Skirt.dds'))],surface=layout)
+        found={'skirt::'+k:dict(part='skirt',selected=v,ids=[v],split_required='skirt.dds')
+               for k,v in [('shell','wool'),('lining','silk')]}
+        self.assertEqual(set(rf.split_maps(spec,found)['skirt.dds']),set(found))
+        plan=dict(zones=dict(a=dict(asset='wool'),b=dict(asset='silk')))
+        surface.validate_plan(dict(spec=spec),plan,found)
+        plan['zones']['a']['asset']='silk'
+        with self.assertRaisesRegex(ValueError,'stale'):
+            surface.validate_plan(dict(spec=spec),plan,found)
+        def allowed(finished=(),**fields):
+            c=Checks(['H06'])
+            rf.selections(c,found,dict(materials=[dict(id='skirt',**fields)]),spec,[],finished)
+            return c.result()['allowed']
+        ids=dict(shell='wool',lining='silk')
+        self.assertTrue(allowed(set(found),fabric_ids=ids))
+        self.assertFalse(allowed(fabric_ids=ids))
+        self.assertFalse(allowed(set(found),fabric_id='wool'))
+        self.assertFalse(allowed(set(found),fabric_ids=dict(shell='silk',lining='wool')))
 
     def test_vision_failure_no_retry_or_unlabelled_media(self):
         self.begin()

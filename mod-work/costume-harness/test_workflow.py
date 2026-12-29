@@ -40,7 +40,7 @@ class Workflow(unittest.TestCase):
                 cli("review",root/"response.json",code=0 if extra else 2)
                 return key
 
-            cli("plan",root/"spec.json")
+            cli("plan",root/"spec.json","--local-only")
             save(job/"sources.json",data["sources"])
             save(job/"reference-observations.json",data["observations"])
             surveyed=json.loads(cli("survey","--local-fabric"))

@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 from datetime import datetime
 from io import StringIO
 import json
+import sys
 import os
 import shutil
 from tempfile import mkdtemp
@@ -15,12 +16,17 @@ import release
 import stop_guard
 import footwear
 import subscription_review
+import direction
 
 
 def decide(report):
     if report["allowed"]:
         return "finish"
+    if report.get("next") and report["next"][0]["action"]=="held":
+        return "held"
     if report.get("diagnostic"):
+        return report["next"][0]["action"]
+    if report.get("direction") and report["next"][0]["action"] in ("revise","recapture"):
         return report["next"][0]["action"]
     blocked=set(report["blockers"])
     if blocked.intersection((*STAGES[:7],"H11","H13")):
@@ -117,7 +123,8 @@ def run(h,job,args):
     need(args.wait is None or args.wait>=0,"negative wait time")
     frozen=h.plan(job)
     spec=frozen["spec"]
-    if spec["scope"] not in h.PRODUCTION:
+    directed=direction.enabled(spec)
+    if not directed and spec["scope"] not in h.PRODUCTION:
         return h.advance(job,args.wait or 0)
     schedule=job/"schedule.json"
     need(not (args.until and args.clear_deadline),"choose a deadline or clear the old one")
@@ -129,13 +136,37 @@ def run(h,job,args):
         limit=until or time.time()+120
     else:
         limit=time.time()+(args.wait or 0)
+    if directed:
+        import run_limits
+        until=run_limits.deadline(job,until)
     if until is not None:
         limit=min(until,limit)
     attempts=0
     shoe=load(args.shoe_config) if getattr(args,"shoe_config",None) else None
     started=False
     identity=None
+    attempted=set()
     while True:
+        if directed and not stopped() and (not until or time.time()<until):
+            with release.lock(job/"running.lock"):
+                candidate=h.candidate(job,frozen)
+                need(identity is None or candidate["id"]==identity,"new candidate, restart control")
+                identity=candidate["id"]
+                ready=h.evaluate(job)
+            if not ready.get("direction") and identity not in attempted and ready["files"]==candidate["files"]:
+                attempted.add(identity)
+                try:
+                    data=load(job/"measurements.json") if (job/"measurements.json").exists() else {}
+                    need(not data or digest(data)==ready["measurements"],"updated measurements, run control again")
+                    direction.assess(job,frozen,candidate,data,direction.failures(ready["checks"]),True,
+                                     getattr(args,"retry_direction",False),until,stopped)
+                except (ValueError,KeyError,TypeError,IndexError,OSError) as error:
+                    print("direction:",error,file=sys.stderr)
+        if directed and (stopped() or (spec["scope"] not in h.PRODUCTION and until and time.time()>=until)):
+            print(json.dumps(dict(allowed=False,state="user_control" if stopped() else "deadline")))
+            return 2
+        if spec["scope"] not in h.PRODUCTION:
+            return h.advance(job,args.wait or 0,expected=identity)
         with release.lock(job/"running.lock"):
             src=h.candidate(job,frozen)
             need(identity is None or src["id"]==identity,"new candidate, restart control")
@@ -175,6 +206,8 @@ def run(h,job,args):
                 return done("deadline")
             if stopped():
                 return done("user_control")
+            if state in ("revise","recapture","held"):
+                return done(state,direction=report.get("direction"))
             if (src.get("build") and not src.get("ui") and args.panel_config
                     and "H12" in report["blockers"] and not report.get("diagnostic")
                     and src["files"]==report["files"] and src["tools"]==h.tools()):

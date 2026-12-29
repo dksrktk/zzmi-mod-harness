@@ -16,6 +16,39 @@ import stop_guard as guard
 from test_harness import fixture, MEDIA
 
 
+class NewRevision(unittest.TestCase):
+    def test_scene_only_baseline(self):
+        with TemporaryDirectory(dir=ROOT) as folder:
+            root=Path(folder)
+            spec,_,mod,_=fixture(root)
+            base=root/"scene"
+            base.mkdir()
+            (base/"original.blend").write_bytes(b"source")
+            spec.pop("install")
+            spec.update(baseline=str(base),protect=[])
+            first=root/"first"
+            h.initialize(first,spec)
+            before=h.bind(first,mod)
+            spec.update(goal="recheck the latest assembly")
+            next_job=root/"second"
+            info=h.initialize(next_job,spec,previous=first)
+            self.assertEqual(load(next_job/"parent.json")["candidate"],before)
+            self.assertEqual(tree(info["work"]),tree(mod))
+            self.assertNotEqual(info["candidate"],before)
+            self.assertFalse((next_job/"result.json").exists())
+            (next_job/"work"/"surface.jpg").unlink()
+            with self.assertRaisesRegex(ValueError,"discard previous edits"):
+                h.bind(next_job,next_job/"work")
+            with self.assertRaisesRegex(ValueError,"different revision lineage"):
+                h.initialize(root/"other",dict(spec,outfit="Other"),previous=first)
+            (mod/"surface.jpg").write_bytes(b"edit")
+            with self.assertRaisesRegex(ValueError,"bind the latest"):
+                h.initialize(root/"changed",spec,previous=first)
+            save(first/"superseded.json",dict(job=str(next_job)))
+            with self.assertRaisesRegex(ValueError,"not the latest"):
+                h.initialize(root/"stale",spec,previous=first)
+
+
 class Refine(unittest.TestCase):
     def test_generated_panel_preserves_cycle(self):
         import refine
@@ -74,6 +107,8 @@ class Refine(unittest.TestCase):
                                  turn_id="t",cwd=str(ROOT),**kw))
 
     def cli(self,action,*args,code=0):
+        if action=="refine":
+            args=(*args,"--local-only")
         with patch.object(sys,"argv",["harness.py",action,str(self.job),*map(str,args)]),redirect_stdout(StringIO()) as out:
             self.assertEqual(h.cli(),code,out.getvalue())
         return json.loads(out.getvalue())

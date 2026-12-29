@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from PIL import Image
 from common import digest, indexed, need, save, sha
-from garment import image_size, reference_file
+from garment import image_size
 import refine
 import footwear
 
@@ -92,6 +92,9 @@ def compare_regions(c,key,rows,required,ref,path,screen):
 
 
 def board(c, spec, data, job, identity, sources, before=None, diagnostic=False):
+    import wear
+    from common import load
+    record=load(job/'wear.json') if spec.get('direction') and (job/'wear.json').exists() else None
     shots = indexed(data["shots"],"key")
     required=set(spec["review_items"])
     if spec["scope"] in ("new","refine"):
@@ -104,7 +107,7 @@ def board(c, spec, data, job, identity, sources, before=None, diagnostic=False):
     for key,shot in shots.items():
         need(shot["candidate"]==identity,"stale view "+key)
         need(shot["reference"] in sources,"reference outside catalog")
-        ref = reference_file(spec["source"],shot["reference"],job)
+        ref = wear.shot_image(job,spec['source'],shot,record)
         path = Path(shot["image"]).resolve()
         size = image_size(path)
         original = [0,0,*image_size(ref)]
@@ -137,7 +140,14 @@ def board(c, spec, data, job, identity, sources, before=None, diagnostic=False):
         c.mark("H13",key,status,dict(image=str(path),reference=str(ref),finding=shot.get("finding"),
                pose=shot["pose"],reference_pose=shot["reference_pose"],invalid=invalid))
         regions=compare_regions(c,key,rows,required,ref,path,shot["box"])
-        covered.update(r["part"] for r in regions)
+        for region in regions:
+            state=wear.compare(record,shot,region['part'])
+            if state:
+                region['wear']=state
+                c.test('H13',key+'/'+region['part']+' wearing state',
+                       state['mode'] in ('compare','absence','interior'),state,'incomplete')
+            if state.get('mode','compare') in ('compare','interior'):
+                covered.add(region['part'])
         packet.append(dict(key=key,image=str(path),reference=str(ref),image_sha=render,
                            reference_sha=photo,pose=shot["pose"],camera=camera,box=shot["box"],
                            regions=regions,reference_size=original[2:],image_size=frame[2:]))

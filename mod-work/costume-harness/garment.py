@@ -1,5 +1,10 @@
 """Regional checks against a plan frozen before the candidate is evaluated."""
 from pathlib import Path
+from functools import lru_cache
+import shutil
+import subprocess
+import tempfile
+import zlib
 from zipfile import ZipFile
 import numpy as np
 from PIL import Image
@@ -9,11 +14,62 @@ import fit_intent_audit
 
 VIDEO = {".mp4",".mov",".avi",".webm",".mkv",".gif"}
 MEDIA = VIDEO | {".png",".jpg",".jpeg",".webp",".bmp"}
+OTHER_ARCHIVES={".7z",".rar"}
+
+def seven_zip():
+    installed=Path("C:/Program Files")
+    exe=shutil.which('7z') or next((p for p in [installed/'7-Zip/7z.exe',
+        *sorted(installed.glob('HoYoPlay/*/7z.exe'),reverse=True)] if p.is_file()),None)
+    need(exe,'7-Zip is required to read this archive')
+    return str(exe)
+
+def archive_entries(source):
+    listing=subprocess.run([seven_zip(),'l','-ba','-slt','-sccUTF-8','-p-','--',str(source)],
+                           stdin=subprocess.DEVNULL,capture_output=True,timeout=120,encoding='utf8')
+    need(listing.returncode==0,'cannot list archive or password required')
+    for block in listing.stdout.split('\n\n'):
+        row=dict(line.split(' = ',1) for line in block.splitlines() if ' = ' in line)
+        name=row.get('Path','')
+        if row.get('Folder')=='+' or Path(name).suffix.lower() not in MEDIA:continue
+        need(not name.startswith('@') and not Path(name).is_absolute() and '..' not in Path(name).parts
+             and ':' not in name and not row.get('Symbolic Link') and not row.get('Hard Link'),'invalid member')
+        need(row.get('Encrypted')!='+','encrypted media')
+        yield dict(name=name,size=int(row['Size']),crc=int(row['CRC'],16) if row.get('CRC') else None)
+
+@lru_cache(maxsize=8)
+def archive_index(source,mtime_ns,size):
+    return indexed(list(archive_entries(source)),'name')
+
+def archive_media(source,name,job):
+    # Write a single member to a generated name. Never extract paths supplied by an archive.
+    entry=catalog(source)[name]
+    suffix=Path(name).suffix.lower()
+    need(0<entry['size']<=(2048 if suffix in VIDEO else 128)*1024*1024,'invalid member size')
+    path=job/'media'/(digest(entry)+suffix)
+    path.parent.mkdir(exist_ok=True)
+    def matches(p):
+        if not p.is_file() or p.stat().st_size!=entry['size']:return False
+        crc=0
+        with p.open('rb') as f:
+            while chunk:=f.read(1024*1024):crc=zlib.crc32(chunk,crc)
+        return entry['crc'] is None or crc==entry['crc']
+    if entry['crc'] is not None and matches(path):return path
+    with tempfile.TemporaryDirectory(dir=path.parent) as stage:
+        tmp=Path(stage)/path.name
+        with tmp.open('wb') as dest:
+            result=subprocess.run([seven_zip(),'x','-so','-spd','-p-','--',str(source),name],
+                                  stdin=subprocess.DEVNULL,stdout=dest,stderr=subprocess.PIPE,timeout=300)
+        need(result.returncode==0 and matches(tmp),'archive extraction failed: '+name)
+        tmp.replace(path)
+    return path
 
 
 def catalog(source):
     source = Path(source)
-    if source.suffix.lower() == ".zip":
+    if source.is_file() and source.suffix.lower() in OTHER_ARCHIVES:
+        st=source.stat()
+        return archive_index(source.resolve(),st.st_mtime_ns,st.st_size)
+    if source.is_file() and source.suffix.lower() == ".zip":
         with ZipFile(source) as z:
             return indexed([dict(name=f.filename, size=f.file_size, crc=f.CRC)
                             for f in z.infolist() if Path(f.filename).suffix.lower() in MEDIA], "name")
@@ -26,14 +82,30 @@ def catalog(source):
 
 def reference_file(source, name, job):
     source = Path(source)
-    if source.suffix.lower() != ".zip":
+    if source.is_file() and source.suffix.lower() in OTHER_ARCHIVES:
+        return archive_media(source,name,job)
+    if not source.is_file() or source.suffix.lower() != ".zip":
         need(source.is_dir() or source.name==name,"reference outside planned file")
         return child(source if source.is_dir() else source.parent, name)
     with ZipFile(source) as z:
         item = z.getinfo(name)
-        need(item.file_size <= 128*1024*1024 and Path(name).suffix.lower() in MEDIA, "invalid media")
+        suffix=Path(name).suffix.lower()
+        limit=2048 if suffix in VIDEO else 128
+        need(item.file_size <= limit*1024*1024 and suffix in MEDIA, "invalid media")
         path = job/"media"/(digest([name, item.CRC])+Path(name).suffix)
         path.parent.mkdir(exist_ok=True)
+        if suffix in VIDEO:
+            if path.exists() and path.stat().st_size==item.file_size:
+                crc=0
+                with path.open('rb') as f:
+                    while chunk:=f.read(1024*1024):crc=zlib.crc32(chunk,crc)
+                if crc==item.CRC:return path
+            with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+                tmp=Path(staging)/path.name
+                with z.open(item) as src,tmp.open("wb") as dest:
+                    shutil.copyfileobj(src,dest,1024*1024)
+                tmp.replace(path)
+            return path
         path.write_bytes(z.read(item))
         return path
 
@@ -45,6 +117,9 @@ def image_size(path):
 
 
 def references(c, spec, data, job):
+    from common import load
+    import wear
+    record=load(job/'wear.json') if spec.get('direction') and (job/'wear.json').exists() else None
     source = spec["source"]
     actual = catalog(source)
     rows = indexed(data["sources"], "name")
@@ -62,6 +137,10 @@ def references(c, spec, data, job):
             w,h = image_size(reference_file(source,name,job))
             x,y,r,b = o["crop"]
             need(0<=x<r<=w and 0<=y<b<=h, "invalid original crop")
+        ref=o.get('frame',name)
+        if record and not wear.baseline(rows[name]):
+            if 'frame' in o:wear.shot_image(job,source,dict(reference=name,frame=ref),record)
+            if not wear.eligible(record,o['part'],ref):continue
         covered.add((o["part"],o["view"]))
     expected = {(p["id"],v) for p in spec["parts"] for v in p.get("views",spec["angles"])}
     c.test("H02","observed original details", bool(expected) and expected<=covered,

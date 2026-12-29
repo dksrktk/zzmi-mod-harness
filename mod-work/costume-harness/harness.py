@@ -22,6 +22,7 @@ import release
 import review
 import refine
 import stop_guard
+import direction
 from ini_toggle_inventory import inventory_bytes
 
 PRODUCTION = ("new","refine")
@@ -40,6 +41,10 @@ def tools():
 
 def initialize(job, spec, build=None, ui=None, previous=None):
     need(spec["scope"] in SCOPES and spec["goal"].strip() and spec["maker"].strip(),"request scope")
+    if previous:
+        need(spec["scope"] in PRODUCTION and not (previous/"superseded.json").exists(),"not the latest job")
+        prior=plan(previous)["spec"]
+        need(prior["scope"]==spec["scope"] and prior["ini"]==spec["ini"],"different production scope or entry INI")
     need(spec["outfit"] and spec["views"] and spec["review_items"],"visual review coverage")
     need(spec["parts"] and indexed(spec["parts"],"id"),"empty parts")
     if spec["scope"] in PRODUCTION and spec.get("panel") is False:
@@ -77,6 +82,11 @@ def initialize(job, spec, build=None, ui=None, previous=None):
                       next="measure baseline, complete measurements.json and run before editing work")
         if previous:
             refine.carry(job,previous,frozen)
+    elif previous:
+        parent=refine.carry(job,previous,frozen)
+        work=job/"work"
+        result.update(work=str(work),candidate=bind(job,work,build,ui,parent.get("mesh")),
+                      next="survey and measure the new plan before review")
     return result
 
 
@@ -108,11 +118,12 @@ def bind(job, mod, build=None, ui=None, mesh=None, revert=()):
     spec = frozen["spec"]
     mod = Path(mod).resolve()
     context=refine.bind_source(job,frozen,mod) if spec["scope"]=="refine" else {}
+    need(not mod.is_relative_to(job.resolve()/"direction"/"best"),"use an editable copy, preserve the best snapshot")
     need(job.resolve() not in mod.parents or mod.parent.name not in ("verified","backups"),"candidate location")
     need(mod not in job.resolve().parents and mod!=job.resolve(),"job in candidate")
     files = tree(mod)
     need(files and spec["ini"] in files,"missing entry INI")
-    if spec["scope"]=="refine":
+    if spec["scope"]=="refine" or (job/"parent.json").exists():
         refine.retain(job,frozen,files,context,revert)
     evidence = {}
     if build:
@@ -123,6 +134,8 @@ def bind(job, mod, build=None, ui=None, mesh=None, revert=()):
     source = dict(mod=str(mod),files=files,build=str(build) if build else None,
                   physics=evidence,ui=str(Path(ui).resolve()) if ui else None,tools=tools(),mesh=layout,reference=reference,
                   plan=digest(frozen),**context)
+    if ui and (Path(ui)/"labels.json").is_file():
+        source["panel_labels"]=sha(Path(ui)/"labels.json")
     if (job/"pattern").exists():
         source["pattern"]=tree(job/"pattern")
     if spec.get("surface") and (job/"finish-plan.json").is_file():
@@ -270,6 +283,9 @@ def evaluate(job):
         c.test('H06','bound finish plan',recipe.is_file() and sha(recipe)==src.get('surface'),fail='incomplete')
         finished=c.attempt('H06',surface.verify,job,frozen,fabrics,mod) or set()
     if reference_fabrics.enabled(spec) and fabrics and not diagnostic:
+        if not spec.get("surface") and any(m.get("fabric_draws") for m in data.get("materials",[])):
+            import draw_fabrics
+            finished=c.attempt("H06",draw_fabrics.verify,fabrics,data["materials"],src["mesh"],mod,ini) or set()
         c.attempt("H06",reference_fabrics.selections,fabrics,data,spec,inspection.changed_files(frozen['baseline'],files),finished)
     c.attempt("H07",garment.fit,spec,data,mod)
     layout = src.get("mesh")
@@ -326,10 +342,22 @@ def evaluate(job):
     if "H12" in active:
         if src["ui"]:
             c.attempt("H12",panel.inspect,src["ui"],ini,spec)
-            c.attempt("H12",panel.presentation,src["ui"],ini,spec,data)
+            c.attempt("H12",panel.presentation,src["ui"],ini,spec,data,src.get("panel_labels"))
         else:
             c.mark("H12","panel output","incomplete")
-    packet = c.attempt("H13",review.board,spec,data,job,identity,frozen["media"],before,diagnostic)
+    directed=direction.enabled(spec)
+    visual=data
+    if directed:
+        current=c.attempt("H13",direction.evaluate,job,frozen,src,data,direction.failures(c.rows))
+        direction_detail=c.rows["H13"][-1].get("evidence")
+        if current:
+            record=load(job/"direction"/"rounds"/(current+".json"))
+            visual=direction.observations(data,record)
+    packet = c.attempt("H13",review.board,spec,visual,job,identity,frozen["media"],before,diagnostic)
+    if directed and packet:
+        packet["direction"]=current
+        packet["comparison_digest"]=digest(indexed(data["shots"],"key"))
+        save(job/"blind.json",packet)
     if packet:
         review_path = job/("review-"+digest(packet)+".json")
         if review_path.exists():
@@ -350,10 +378,14 @@ def evaluate(job):
     report = dict(c.result(),candidate=identity,files=files,mod=str(mod),target=frozen["target"],
                   before=frozen["before"],packet=digest(packet) if packet else None,
                   inGame=game,measurements=digest(data),clothJobs=audits,fabrics=fabrics)
+    if directed:
+        report["direction"]=current
+        report["directionInputs"]=direction.inputs(job)
     if diagnostic:
         report["diagnostic"]=True
         try:
-            refine.record(job,frozen,report,data)
+            need(not directed or current,"baseline needs subscription diagnosis")
+            refine.record(job,frozen,report,visual)
             report["next"]=[dict(action="refine",work=str(job/"work"),targets=spec["refine"]["targets"])]
         except (ValueError,OSError,KeyError,TypeError,AttributeError) as exc:
             report["next"]=[dict(action="diagnose_baseline",detail=str(exc))]
@@ -363,6 +395,23 @@ def evaluate(job):
             report["regressions"]=[h for h in STAGES if before["report"]["summary"][h]=="clear"
                                    and report["summary"][h]!="clear"]
         report["next"] = next_steps(report,spec,src)
+    if directed and current:
+        decision=direction_detail
+        if decision["action"]!="ready":
+            step=dict(stage="H13",round=current,**decision)
+            if diagnostic:
+                report["next"][0]["direction"]=step
+            elif decision["action"]=="held":
+                report["next"]=[step]
+            else:
+                report["next"].insert(0,step)
+    elif directed:
+        report["next"].append(dict(action="direction",stage="H13",task=direction_detail))
+    if directed and not report["allowed"]:
+        import run_limits
+        if run_limits.exhausted(job) and (not current or report["next"][0]["action"] in ("revise","recapture","review")):
+            report["next"]=[dict(action="held",stage="H13" if not current or not report["packet"] else "H14",
+                                 reason="구독 호출 또는 사용 시간 한도",usage=run_limits.read(job))]
     save(job/"result.json",report)
     return report
 
@@ -403,7 +452,7 @@ def next_steps(report,spec,src):
             issues=[r for r in failures if r["check"].startswith("fabric") or "fabric_id" in str(r.get("evidence",""))]
             if issues:
                 steps.append(dict(action="repair",stage=stage,
-                    task="현재 observations의 원단 영역·검색어와 대체 근거를 확인하고 선택한 ID와 materials의 fabric_id를 대조",
+                    task="소재별 표본·검색어와 대체 근거를 확인하고 선택한 ID를 materials의 fabric_id 또는 fabric_ids[zone]과 대조",
                     checks=[r["check"] for r in issues]))
                 failures=[r for r in failures if r not in issues]
                 if not failures:
@@ -495,13 +544,19 @@ def panel_build(config, ini, out):
     need(not out.exists() and "mods" not in {p.lower() for p in out.resolve().parts},"use new output outside Mods")
     for args in [(PANEL/"panel.py","build",config,out,"--ini",ini),(PANEL/"check.py",out)]:
         subprocess.run([sys.executable,"-B","-X","utf8",*args],check=True,stdout=sys.stderr)
+    cfg=load(config)
+    save(out/"labels.json",dict(labels={p["var"]:p["label"] for p in cfg["parts"]},
+         images={k:sha(out/k) for k in ("atlas.png","preview.png")}))
 
 
 def cli():
     p = argparse.ArgumentParser()
-    p.add_argument("action",choices="plan refine survey bind measure diff feet fit-shoes fit-library fabric surface run resume status preflight generate draft panel review promote advance control audit install observe restore".split())
+    p.add_argument("action",choices="design analyze plan refine survey bind measure diff feet fit-shoes fit-library fabric surface run resume status preflight generate draft panel review promote advance control audit install observe restore".split())
+    p.add_argument("--product-url",help="public figure page for design, plan, refine or analyze")
+    p.add_argument("--captures",action="append",help="design: capture path or glob for one candidate")
+    p.add_argument("--goal",help="optional target description for source-only analysis")
     p.add_argument("job",type=Path)
-    p.add_argument("input",nargs="?",type=Path)
+    p.add_argument("input",nargs="?")
     p.add_argument("--build",type=Path)
     p.add_argument("--ui",type=Path)
     p.add_argument("--out",type=Path,help="new working folder for fit-shoes, fit-library or fabric")
@@ -513,11 +568,13 @@ def cli():
     p.add_argument("--regions",type=Path,help="named section rules for diff")
     p.add_argument("--retry-cloth",metavar="TAG",help="resume one failed Blender audit through the shared queue")
     p.add_argument("--wait",type=int,help="seconds to follow live cloth jobs, 0 for one check")
-    p.add_argument("--previous",type=Path,help="refine: continue the named latest job")
+    p.add_argument("--previous",type=Path,help="plan (new) or refine: continue the latest job of the same scope")
     p.add_argument("--revert",action="append",default=[],help="bind: explicitly discard one previous file change")
     p.add_argument("--until",help="ISO local time or ISO timestamp with timezone")
     p.add_argument("--reviewer",choices=("manual","once","auto"),default="manual")
     p.add_argument("--local-fabric",action="store_true",help="survey without new subscription calls")
+    p.add_argument("--local-only",action="store_true",help="plan an explicitly local job without subscription analysis")
+    p.add_argument("--retry-direction",action="store_true",help="retry a failed art direction request")
     p.add_argument("--retry-fabric",action="store_true",help="retry an interrupted fabric analysis")
     p.add_argument("--retry-review",help="explicitly retry one failed subscription request by packet hash")
     p.add_argument("--panel-config",type=Path,help="checked ZZMI panel config for the integrated build")
@@ -526,6 +583,22 @@ def cli():
     p.add_argument("--release-held",type=int,action="append",default=[])
     args = p.parse_args()
     job,a = args.job.resolve(),args.action
+    if args.input and a=='analyze' and args.input.startswith('https://'):
+        args.product_url=args.input
+        a='design'
+    elif args.input:
+        args.input=Path(args.input)
+    if a=='design':
+        import design
+        need(args.product_url and not args.local_only and not args.local_fabric,'design needs a public product URL and subscription')
+        print(json.dumps(design.study(job,args.product_url,args.goal or '상품 의상 재현',args.captures,
+                                      args.mesh,args.retry_direction),ensure_ascii=False))
+        return 0
+    if a=='analyze':
+        import intake
+        need(args.input and not args.local_only and not args.local_fabric,'analyze JOB SOURCE uses subscription vision')
+        print(json.dumps(intake.study(job,args.input,args.retry_direction,args.goal,args.product_url),ensure_ascii=False))
+        return 0
     if a=="fabric":
         import fabric
         need(args.out and not args.input,"fabric RULE.json --out NEW")
@@ -552,6 +625,19 @@ def cli():
         until=datetime.fromisoformat(args.until).timestamp() if args.until else None
         need(until is None or until>time.time(),"requested deadline has passed")
         spec=load(args.input)
+        folder=None
+        if args.product_url:spec['product_url']=args.product_url
+        if spec.get('source','').startswith('https://'):
+            import figure, run_limits
+            need(not args.local_only and not job.exists(),'product source requires a new online job')
+            url=spec['source']
+            need(spec.get('product_url',url)==url,'conflicting product URLs')
+            folder=job.with_name(job.name+'.references')
+            folder.mkdir(parents=True,exist_ok=True)
+            options=True,args.retry_direction,until,run_limits.study_stop(folder)
+            index=figure.collect(folder,url,options,True)
+            need(index['images'],'product photos missing, supply a local source and --product-url')
+            spec.update(source=str(folder/'catalog'),product_url=url)
         if a=="refine":
             need(spec.get("scope","refine")=="refine","refine needs a refinement plan")
             spec["scope"]="refine"
@@ -561,9 +647,18 @@ def cli():
             elif args.reference:
                 spec["mesh"]=mesh_checks.from_reference(args.reference,spec)
         previous=args.previous.resolve() if args.previous else None
-        if previous:
-            need(spec["scope"]=="refine" and not (previous/"superseded.json").exists(),"not the latest job")
+        if spec["scope"] in (*PRODUCTION,"material","verify"):
+            spec["direction"]=not args.local_only
+        if spec['scope'] in PRODUCTION and spec['direction']:
+            spec['design_review']=True
+        if args.local_only:
+            spec["local_only"]=True
         info=initialize(job,spec,args.build,args.ui,previous)
+        if folder is not None:
+            import shutil
+            shutil.copyfile(folder/'product.json',job/'product.json')
+            shutil.copytree(folder/'direction'/'wear-public-search',job/'direction'/'wear-public-search')
+            shutil.copyfile(folder/'usage.json',job/'usage.json')
         if until is not None:
             save(job/"schedule.json",dict(until=until))
         elif previous and (previous/"schedule.json").exists():
@@ -572,11 +667,16 @@ def cli():
         if previous and registered:
             save(previous/"superseded.json",dict(job=str(job)))
             cloth_jobs.retire(previous,None)
-        if spec["scope"]=="refine":
+        if spec["scope"]=="refine" or previous:
             info["guard_registered"]=bool(registered)
         print(json.dumps(info,ensure_ascii=False))
         return 0
     frozen = plan(job)
+    args.local_fabric=args.local_fabric or frozen["spec"].get("local_only",False)
+    if a=="survey" and direction.enabled(frozen["spec"]) and not args.local_fabric:
+        import controller
+        until=load(job/"schedule.json")["until"] if (job/"schedule.json").exists() else None
+        direction.brief(job,frozen,True,args.retry_direction,until,controller.stopped)
     if a=='surface':
         import surface
         need(args.out and 'surface' in frozen['spec'],'surface JOB --out NEW requires spec.surface.zones')
