@@ -25,6 +25,9 @@ __pycache__/
 /mod-work/costume-harness/locks/
 /mod-work/costume-harness/turns/
 /mod-work/blender-queue/
+/mod-work/.managed-storage/
+/mod-work/storage/*/
+/mod-work/sculpt-trial-*/
 /mod-work/fabric-surface/library/
 /asset-library/fabrics/materials/
 /asset-library/fabrics/research/

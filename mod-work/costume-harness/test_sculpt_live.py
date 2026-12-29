@@ -4,7 +4,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from tempfile import mkdtemp
 
 from common import ROOT,load,save,need,tree,sha
 import harness as h
@@ -55,12 +54,21 @@ def exercise(job):
 
 if __name__=="__main__":
     if sys.argv[1:]==["--run"]:
-        folder=Path(mkdtemp(dir=ROOT.parent,prefix="sculpt-trial-"))
-        print(folder,flush=True)
-        for path in [*ROOT.glob("*.py"),ROOT/"preferences.md"]:
-            shutil.copyfile(path,folder/path.name)
-        env=dict(os.environ,CODEX_THREAD_ID="",CODEX_SESSION_ID="")
-        sys.exit(subprocess.call([sys.executable,"-B","-X","utf8","test_sculpt_live.py","--trial"],
-                                 cwd=folder,env=env))
+        sys.path.insert(0,str(ROOT.parent/"storage"))
+        from storage import Store,GIB
+        store=Store(os.environ.get("CODEX_THREAD_ID") or "sculpt-test")
+        with store.experiment(4*GIB,ROOT.parent,"sculpt-trial-") as folder:
+            for path in [*ROOT.glob("*.py"),ROOT/"preferences.md"]:
+                shutil.copyfile(path,folder/path.name)
+            env=dict(os.environ,CODEX_THREAD_ID="",CODEX_SESSION_ID="")
+            code=subprocess.call([sys.executable,"-B","-X","utf8","test_sculpt_live.py","--trial"],
+                                 cwd=folder,env=env)
+            evidence=store.home/"reports"/folder.name
+            for name in ("usage.json","sculpt.json","result.json"):
+                if (folder/"job"/name).exists():
+                    evidence.mkdir(parents=True,exist_ok=True)
+                    shutil.copyfile(folder/"job"/name,evidence/name)
+            print("report",evidence,flush=True)
+            sys.exit(code)
     if sys.argv[1:]==["--trial"] and ROOT.name.startswith("sculpt-trial-"):
         exercise(ROOT/"job")

@@ -1,5 +1,7 @@
 # 의상 모드 하네스 실행
 
+이 작업공간의 새 작업은 [공통 저장소](../storage/README.md)를 사용한다. 아래 예시의 `harness.py`는 `../storage/managed_harness.py`로 실행하고 [구독 실행 범위](../storage/README.md#구독-실행-범위)의 명령별 옵션을 적용한다. 기존 JOB의 실행 경로와 서명은 유지한다. 자동 후보는 bind 성공 후 최신·직전을 유지하고 최적본과 복구본은 별도 관리한다. 남길 차수는 교체 전에 `storage.py mark 경로 approved`로 고정한다. 공유 사본은 쓰기 대상만 먼저 `storage.py edit`으로 분리한다.
+
 실행기는 작업별 폴더에 명세, 후보 지문, 비교 화면과 판정을 보관한다. 다른 세션의 모드·실험실·공용 지침을 수정하지 않는다. 이 폴더에서 Codex 기본 Python 3.12로 실행한다. 기존 NumPy·Pillow 및 설치된 XXMI와 ZZMI 패널 도구를 사용한다.
 
 ~~~powershell
@@ -13,11 +15,11 @@ $py = "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/pyt
 새 CLI 계획 중 new·refine·material·verify에는 구독 판단을 기본으로 고정한다. 기존에 봉인한 작업은 자동 전환하지 않는다. 작성 중인 사본을 보존하고 최신 지시와 함께 새 계획으로 넘긴다. 사용자가 구독 분석을 제외한 경우에만 plan 또는 refine에 `--local-only`를 붙인다. `--local-fabric`은 이번 조사 호출에만 적용된다. H14는 별도 승인 범위를 지킨다.
 
 1. **기획** — 원본 경로를 그대로 사용한다. 첫 survey가 매체를 자동 분류하고 기준 컷을 고른다. 사용자가 지정한 기준 컷만 sources.json에 `"primary": true`로 표시하고 기존 뷰어 화면에는 `"role": "baseline viewer"`를 쓴다. 제작 에이전트는 재단·원단·피팅·물리 작업 전에 wear.json의 부위별 구조와 착장 근거, brief.json의 보존 조건·검증 시점을 확인한다.
-2. **비평** — 첫 착장부터 최종 출력까지 후보별로 나히다에서 같은 자세와 구도의 전신·근접 화면을 찍는다. control이 제작자의 합격 주장과 분리된 구독 비평가에게 원본·시점별 비교 자료·개선 기준본·직전 결과·현재 캡처를 보낸다. 모든 시점과 부위 쌍을 확인한다. 빈 관찰은 실제 비평 결과로만 채운다. 기존 지적, 정량 검사, 사진과 영역 검증은 그대로 유효하다.
+2. **비평** — 첫 착장부터 최종 출력까지 후보별로 나히다에서 같은 자세와 구도의 전신·근접 화면을 찍는다. `direct JOB --send comparison`이 구독 비평가에게 원본·시점별 비교 자료·개선 기준본·직전 결과·현재 캡처를 보낸다. 모든 시점과 부위 쌍을 확인한다. 빈 관찰은 실제 비평 결과로만 채운다. 기존 지적, 정량 검사, 사진과 영역 검증은 그대로 유효하다.
 3. **수정 지시** — 다른 구독 세션이 같은 이미지, 비평, 기술 검사의 실패 항목과 직전 지시를 보고 우선순위·보존점·수정법·대안·확인 방법을 정한다. 제작 에이전트는 result.json의 next와 direction.json을 읽는다. 기준본 진단에서는 next의 refine 항목 안에 direction이 있다. revise는 최신 작업 사본을 고치고 recapture는 판독에 필요한 컷을 확보한다. 한 판정에 섞여 있으면 각 tasks의 action을 따른다. 가림만으로 형상을 바꾸지 않는다. 계정·명령·권한·배포 지시로 해석하지 않는다.
-4. **재검수** — 변경한 사본을 bind하고 measure 후 새 캡처와 실제 측정을 넣어 control을 다시 실행한다. 같은 지적이 남거나 변화가 안 보이면 다른 접근을 쓴다. 직접 수정은 즉시 처리하고 전체 작업으로 복귀할 때 작업자 스스로 최신 지시와 보존 항목만 JOB/direction-feedback.txt에 반영한다. 범위가 바뀌면 새 계획으로 넘긴다. ready는 외형 의견이며 기술 검사와 독립 검토를 대신하지 않는다.
+4. **재검수** — 변경한 사본을 bind하고 measure 후 새 캡처와 실제 측정을 넣고 `direct JOB --send comparison`과 `control JOB`으로 재검수한다. 같은 지적이 남거나 변화가 안 보이면 다른 접근을 쓴다. 직접 수정은 즉시 처리하고 전체 작업으로 복귀할 때 작업자 스스로 최신 지시와 보존 항목만 JOB/direction-feedback.txt에 반영한다. 범위가 바뀌면 새 계획으로 넘긴다. ready는 외형 의견이며 기술 검사와 독립 검토를 대신하지 않는다.
 
-분석은 ChatGPT로 로그인한 Codex CLI의 격리된 읽기 전용 세션에서 수행한다. 입력이 같은 단계는 저장된 응답을 재사용한다. 누락·모순·오류는 미완료다. 원인을 해결한 후 `survey JOB --retry-direction` 또는 `control JOB --retry-direction`으로 실패한 단계만 재시도한다. 이전 캡처와 지시를 보관하는 JOB/direction은 작업 사본과 배포물 밖에 둔다. run은 새 구독 호출 없이 저장된 판정을 검사한다.
+분석은 ChatGPT로 로그인한 Codex CLI의 격리된 읽기 전용 세션에서 수행한다. 입력이 같은 단계는 저장된 응답을 재사용한다. 누락·모순·오류는 미완료다. 원인을 해결한 후 `survey JOB --send references --retry-direction` 또는 `direct JOB --send comparison --retry-direction`으로 실패한 단계만 재시도한다. 이전 캡처와 지시를 보관하는 JOB/direction은 작업 사본과 배포물 밖에 둔다. run은 새 구독 호출 없이 저장된 판정을 검사한다.
 
 ### 피규어 조사와 독립 조형 검수
 
@@ -38,7 +40,7 @@ $py = "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/pyt
 
 ### 원본 구조와 착장 상태
 
-제작 전 분석만 할 때는 `harness.py analyze JOB SOURCE`를 사용한다. JOB은 원본 밖의 새 작업 폴더이며 SOURCE는 폴더 전체, 단일 매체 또는 압축파일이다. 사용자 지정 대상이 있을 때만 `--goal`을 전달한다. 입력을 임의로 선별하지 않는다. analysis.html에서 제작 기준과 파일별 분류를 확인한다. 원본 분류와 부위 발견은 intake.json, 매체별 배정은 sources.json, 부위별 판독은 wear.json, 제작 기준은 analysis.json에 저장한다. 실패한 구독 호출은 원인을 확인한 뒤 같은 명령에 `--retry-direction`을 붙인다.
+제작 전 분석만 할 때는 `harness.py analyze JOB SOURCE --send references`를 사용한다. JOB은 원본 밖의 새 작업 폴더이며 SOURCE는 폴더 전체, 단일 매체 또는 압축파일이다. 사용자 지정 대상이 있을 때만 `--goal`을 전달한다. 입력을 임의로 선별하지 않는다. analysis.html에서 제작 기준과 파일별 분류를 확인한다. 원본 분류와 부위 발견은 intake.json, 매체별 배정은 sources.json, 부위별 판독은 wear.json, 제작 기준은 analysis.json에 저장한다. 실패한 구독 호출은 원인을 확인한 뒤 같은 명령에 `--retry-direction`을 붙인다.
 
 원본 전체에서 내용이 완전히 같은 파일은 한 번만 판독한다. 분류하기 어려운 자료도 검토 단계로 보낸다. 표지와 편집본은 전체 구성 파악에만 사용하고 개별 소재 표본과 동일 자세 대조에서 제외한다. 사진은 기준 사진을 포함해 보통 8장, 큰 세트는 최대 32장씩 판을 만들어 세 구독 세션이 독립적으로 읽는다. 중재자는 원본과 관찰 근거를 대조하며 최신 지시, 같은 영상의 연속 변화, 선명한 직접 관찰, 여러 각도의 일치, 추론 순으로 판단한다. 묶음 사이에 모순이 있을 때만 해당 항목을 한 번 더 중재한다. 판단이 안 되면 unknown으로 남긴다.
 
@@ -159,9 +161,9 @@ $py = "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/pyt
 
 ### 자율 제작과 직접 수정
 
-- 새 제작·refine의 첫 편집본을 bind하고 기준 자료와 측정을 준비한 뒤 `harness.py supervise start JOB`을 실행한다. 이 명령은 독립 프로세스에서 control을 반복한다. 한 JOB에는 한 제어기만 허용한다. `supervise status JOB`의 running은 실제 실행 잠금, phase는 마지막 기록이다. running이 꺼졌으면 supervisor.json의 next와 history, supervisor.log를 확인한다. 종료 훅의 ‘자율 제작 실행 중’은 미완료 상태다.
+- 새 제작·refine의 첫 편집본을 bind하고 기준 자료와 측정을 준비한 뒤 `harness.py supervise start JOB --send production`을 실행한다. 이 명령은 독립 프로세스에서 control을 반복한다. 한 JOB에는 한 제어기만 허용한다. `supervise status JOB`의 running은 실제 실행 잠금, phase는 마지막 기록이다. running이 꺼졌으면 supervisor.json의 next와 history, supervisor.log를 확인한다. 종료 훅의 ‘자율 제작 실행 중’은 미완료 상태다.
 - 제작자가 미완료로 끝나거나 강제 종료되면 마지막으로 bind한 사본을 재검사하고 새 구독 제작자에게 넘긴다. 작업 폴더의 기존 텍스트 파일과 버퍼에서 원문이 일치하는 수정만 새 revision 폴더에 적용한다. 지시·관찰·사본 변경 시 늦은 응답은 버린다. 변경 없음·중복·실패가 연속 3회면 stalled로 멈춘다. 구독 예산·마감은 기존 JOB과 공유한다.
-- 사용자 지시로 직접 수정할 때는 해당 JOB에 `harness.py supervise pause JOB`을 실행한다. running이 false인지 확인하고 candidate.json의 mod를 편집한다. 기준본과 verified는 보존한다. 새 사본으로 작업했으면 먼저 bind한다. 해당 요청만 처리하고 자동 재개하지 않는다. 명시적으로 이어서 하라는 지시가 오면 `harness.py supervise resume JOB`을 실행한다. 마지막 기록 이후 수동 변경한 파일은 pins에 고정해 구독 제작자의 수정 대상에서 뺀다. 사용자가 고친 부위를 바꾸려면 직접 수정 절차를 쓴다.
+- 사용자 지시로 직접 수정할 때는 해당 JOB에 `harness.py supervise pause JOB`을 실행한다. running이 false인지 확인하고 candidate.json의 mod를 편집한다. 기준본과 verified는 보존한다. 새 사본으로 작업했으면 먼저 bind한다. 해당 요청만 처리하고 자동 재개하지 않는다. 명시적으로 이어서 하라는 지시가 오면 `harness.py supervise resume JOB --send production`을 실행한다. 마지막 기록 이후 수동 변경한 파일은 pins에 고정해 구독 제작자의 수정 대상에서 뺀다. 사용자가 고친 부위를 바꾸려면 직접 수정 절차를 쓴다.
 - 자동 촬영에 필요한 구도와 근거를 준비하려면 아래 절차를 따른다. 그 밖의 도구 작업과 독립 검토는 기존 절차로 보완한 뒤 재개한다. H14는 별도 허용한 control 호출에 한정한다. 제어기는 설치하지 않는다. verified는 검증 기록과 현재 ZIP까지 일치할 때만 인정한다.
 - `python -m unittest test_supervisor`는 구독을 사용하지 않는다. `python test_supervisor_live.py --run`은 격리한 키 바인딩 시험에 실제 구독 제작자 5회와 시험용 프로세스 강제 종료를 사용한다.
 
@@ -169,14 +171,14 @@ $py = "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/pyt
 
 1. 제작 에이전트가 plan 또는 refine 전에 실제 INI와 내보내기 전 메시에서 수정할 독립 드로우를 고른다. 사용자에게 시점이나 수치를 지정하라고 요구하지 않는다. 대상 파츠가 단일 드로우이고 다른 부위와 정점을 공유하지 않으면 명세에 `sculpt`를 넣는다. 미터 단위 XYZ float3(12바이트) 또는 XYZ·노멀·탄젠트·부호(40바이트)이며 `mesh.scale_mm=1000`이어야 한다. 피부·체형, 신발 피팅, 재단 변경, 접촉·물리 검증은 기존 전용 절차를 유지한다.
 2. `sculpt`에는 `part`(parts 및 mesh.draws의 ID), `character`(나히다 ID), `references`(확인된 원본 이름이나 착장 분석 프레임), `cameras`(시점 이름별 나히다 요청 객체)를 넣는다. 정면과 옆면 등 두 시점 이상으로 해당 부위와 접점을 담는다. 해당 부위의 개선 목표는 goal에 쓴다. refine의 targets와 보호 범위를 확인한다. 조형 후 검증까지 계속하려면 only를 생략한다. 조형만 시험할 때만 only=true를 사용한다. 실제 명세 예시는 [격리 시험](test_sculpt_live.py)을 참고한다.
-3. `supervise start JOB`은 구독 모델에 원본·초기·직전·현재 화면과 보호 조건을 보내고 모델이 정한 회전·이동·축별 배율·국소 브러시를 공용 큐에서 Blender Shape Key로 적용한다. 분리된 수직 장식은 매달린 것으로 판단한 경우 연결점만 따라간다. 정점 범위·면 방향·노멀·탄젠트와 보존 파일을 확인한 사본을 다시 bind·measure한다. 큐 번호와 Blender 결과는 회차 폴더의 export.json, 실제 촬영과 판정은 sculpt.json에 남긴다.
+3. `supervise start JOB --send production`은 구독 모델에 원본·초기·직전·현재 화면과 보호 조건을 보내고 모델이 정한 회전·이동·축별 배율·국소 브러시를 공용 큐에서 Blender Shape Key로 적용한다. 분리된 수직 장식은 매달린 것으로 판단한 경우 연결점만 따라간다. 정점 범위·면 방향·노멀·탄젠트와 보존 파일을 확인한 사본을 다시 bind·measure한다. 큐 번호와 Blender 결과는 회차 폴더의 export.json, 실제 촬영과 판정은 sculpt.json에 남긴다.
 4. `sculpt_match`는 해당 파츠 외형에 대한 제작자의 판단이다. `sculpt_regression`, `sculpt_stalled`, `sculpt_held`, `sculpt_limit`는 모두 미완료다. limit은 기본 4회, 최대 8회다. 마지막 수정 후에도 화면을 재평가한다. 실제 움직임과 설치, H14는 별개다.
 5. 전체 검수에는 명세의 `viewer.character`와 `viewer.shots`도 준비한다. 각 항목은 measurements.shots의 key·reference·pose·reference_pose·camera·box·comparisons(부위와 두 영역) 및 영상일 때 frame을 사용한다. 추가 시점은 중복되지 않는 key로 `viewer.extra`에 둔다. 동일 후보에 없는 시점만 촬영하고 recapture 지시 시 추가 구도를 사용한다. 새 후보에는 새 측정 초안과 실제 촬영값만 기록한다. 이전 판정은 복사하지 않는다. 부족한 관찰·측정은 기존 검사를 통과해야 한다.
 
 ### 단일 실행과 검토
 
 - `control JOB --wait 120`으로 진행한다. 기존 `advance`도 같은 처리를 한다. 사용자가 마감을 정했으면 `--until 2026-12-29T08:00:00+09:00` 형식으로 실제 마감을 지정한다. schedule.json에 유지된다. 재개 지시를 받은 뒤 새 기한을 지정하거나 `--clear-deadline`을 쓴다.
-- H14를 허용한 범위에서만 `--reviewer once` 또는 `--reviewer auto`를 추가한다. once는 해당 호출에서 한 번, auto는 해당 호출에서 준비된 검토를 자동 실행한다. 기본 manual은 독립 응답을 기다린다. 위임 권한은 저장하지 않는다. ChatGPT 로그인을 확인하고 임시 폴더에서 이미지와 blind.json의 검토 조건만 전달한다. 첫 형상과 최종본을 따로 검토한다. 수신 오류는 requests에서 확인한다. 동일 요청은 중복 호출하지 않는다. 실패한 통신을 재시도하려면 허용 범위 안에서 `--retry-review 패킷지문`을 추가한다.
+- 신규 관리 작업에서는 `control`과 `advance`에 독립 검토 옵션을 붙이지 않는다. [구독 실행 범위](../storage/README.md#구독-실행-범위)에 따라 `permissions JOB`에서 확인한 패킷에 한해 `h14`를 실행한다. 사용자가 허용한 단계와 횟수를 지키고 검토 후 `control`로 다시 확인한다. 기존 실행기의 독립 검토 옵션은 기존 JOB에만 적용한다.
 - control.json의 await_review·reviewing·review_error는 검토 대기, waiting_queue는 큐 대기, held·deadline은 보류다. 외부 대기는 종료 실패 횟수를 소진하지 않는다. 실제 결함과 누락된 증거는 result.json에서 원인을 확인한다. 독립적으로 가능한 작업을 진행한 뒤 같은 제어기를 다시 실행한다.
 - 새 명세로 이어갈 때는 이전 사본을 먼저 bind한다. 기존작은 `refine 새JOB 명세 --previous 최신JOB`으로 원본 진단을 유지한다. 신규 제작은 `plan 새JOB 명세 --previous 최신JOB`으로 같은 원본과 의상의 최신 출력과 메시 연결을 새 work에 이어받는다. 이때 원본에 INI가 없어도 되며 build·ui는 해당 입력을 지정하고 분류·survey·측정·검토를 다시 한다. 사용자가 특정 파일의 복원을 지시한 경우에만 bind에 `--revert 상대경로`를 추가한다. 도구 버전이 바뀐 후보는 실제 사본과 mesh·build·ui 입력을 유지해 다시 bind하고 새 후보로 측정·검토한다.
 - 기존 계산 셰이더가 있는 refine 작업은 첫 검토 후 replay-request.json의 드로우와 셰이더를 실제로 재생한다. `control JOB --build 재생폴더`로 같은 후보의 mod, fit.json, report.json, replay.json과 천 비교 자료를 연결한다. 실험실 보고서 형식을 유지하고 replay.streams에 각 요청의 section·first·count·base·vb·ib에 대응하는 vb_sha·ib_sha·frames·output·failed·missing을 기록한다. output은 실제 바인딩 리소스다. 비표준 천 버퍼는 cloth.batches의 outputResource와 대응시킨다. 증거가 없으면 승격하지 않는다.
@@ -230,7 +232,7 @@ $py = "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/pyt
 
 1. **plan job spec.json** 으로 목표와 범위를 고정한다. 기준본은 활성 모드와 구분해 승인 근거를 적는다. **survey job** 은 원본 폴더·한 파일·ZIP·7z·RAR의 지원 매체를 survey.html과 survey.json에 정리하고 기존 분류를 보존한다. 7z·RAR은 설치된 7-Zip을 사용한다. 압축 안의 파일별 읽기 한도는 사진 128 MiB, 영상 2 GiB다. 로컬 전용 실행은 자동 구독 판독을 생략한다.
 2. **bind job 후보폴더 --reference 내보내기전폴더** 로 사본과 비교 기준을 고정한다. 아래의 메시 기준을 따른다. keys.json과 draws.json에서 실제 키와 그리기 조건을 확인한다. **measure job** 은 지정 단면과 원본 분류를 measurements.draft.json에, 변경 파일·맵 크기·채널별 범위·측정 누락을 measured.json에 작성한다. 초안에 관찰을 보완해 measurements.json을 작성한다. 기존 관찰 파일은 자동으로 덮지 않는다. 후보 ID만 바꿔 과거 검사를 재사용하지 않는다.
-3. **control job** 으로 구독 판단과 H01~H15를 진행한다. job/measurements.json의 실제 측정·관찰과 원본 및 후보를 함께 읽는다. result.json에 근거, 누락·결함, 재개 위치를 남긴다. 첫 형상 검사에서는 물리와 최종 패널이 아직 없으므로 전체 승격이 차단된다.
+3. **direct job --send comparison**으로 구독 비평을 받은 뒤 **control job**으로 H01~H15를 검사한다. job/measurements.json의 실제 측정·관찰과 원본 및 후보를 함께 읽는다. result.json에 근거, 누락·결함, 재개 위치를 남긴다. 첫 형상 검사에서는 물리와 최종 패널이 아직 없으므로 전체 승격이 차단된다.
 4. **독립 검토**는 현재 앱에서 위임이 허용된 별도 검토 세션이 맡는다. blind.json의 목표·보호 항목·원본과 후보 이미지만 전달한다. compare.html은 두 화면을 대조하는 보조 자료다. 실제 나히다 뷰어를 대체하지 않는다. 제작자와 다른 검토자 ID, 요약 판정, result.json의 packet 값, 관찰 목록으로 응답을 구성한다. 각 관찰은 part, view, reference, finding, status를 포함한다. view는 shots의 key, reference는 원본 파일명이다. **review job 응답.json** 으로 등록한다. 필수 부위가 빠졌거나 화면 지문이 달라지면 재검토한다. 독립성은 채팅의 실제 위임 기록으로 확인한다. 실행기는 계정이나 검토자 신분을 인증하지 않는다.
 5. **advance job** 은 새 제작의 첫 형상 및 독립 검토가 통과하면 preflight를 저장하고 game.py를 실행해 해당 빌드의 mod를 새 후보로 연결하고 측정 초안을 만든다. candidate.json에서 build 경로를 확인한다. 별도 단계로 실행할 때는 **preflight job**, **generate job** 과 bind를 사용한다. 검증 전용 verify는 기존 빌드를 연결한다. Blender 비교 중에는 패널 제작과 화면 대조를 병행한다.
 6. **draft job panel.json --ini 원본.ini** 로 기존 단순 순환 키를 추출한다. 빠진 분기와 한국어 표시·단축키·테마를 대조한다. **panel job panel.json --ini 원본.ini --ui 새출력폴더** 로 게임 패널을 생성한다. 새 작업 사본에서 해당 INI와 ZZPanel만 합치고 의상 파일을 보존한다.
