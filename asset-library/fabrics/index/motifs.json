@@ -1,0 +1,425 @@
+{
+ "3DTextures/Lace010": [
+  "diamond"
+ ],
+ "3DTextures/camouflage-fabric-002": [
+  "camo"
+ ],
+ "3DTextures/fabric-005": [
+  "check",
+  "diamond",
+  "argyle"
+ ],
+ "3DTextures/fabric-007": [
+  "chevron",
+  "herringbone"
+ ],
+ "3DTextures/fabric-008": [
+  "check"
+ ],
+ "3DTextures/fabric-009": [
+  "stripe"
+ ],
+ "3DTextures/fabric-010": [
+  "diamond"
+ ],
+ "3DTextures/fabric-013": [
+  "chevron"
+ ],
+ "3DTextures/fabric-014": [
+  "floral"
+ ],
+ "3DTextures/fabric-016": [
+  "floral",
+  "damask"
+ ],
+ "3DTextures/fabric-019a": [
+  "honeycomb"
+ ],
+ "3DTextures/fabric-020": [
+  "skull",
+  "halloween"
+ ],
+ "3DTextures/fabric-020a": [
+  "skull",
+  "halloween"
+ ],
+ "3DTextures/fabric-022": [
+  "floral",
+  "damask"
+ ],
+ "3DTextures/fabric-023": [
+  "floral",
+  "damask"
+ ],
+ "3DTextures/fabric-029": [
+  "floral"
+ ],
+ "3DTextures/fabric-030": [
+  "diamond"
+ ],
+ "3DTextures/fabric-033": [
+  "knitted"
+ ],
+ "3DTextures/fabric-036": [
+  "check"
+ ],
+ "3DTextures/fabric-038": [
+  "check"
+ ],
+ "3DTextures/fabric-argyle-001": [
+  "check",
+  "diamond",
+  "argyle"
+ ],
+ "3DTextures/fabric-camo-001": [
+  "camo"
+ ],
+ "3DTextures/fabric-camo-003": [
+  "camo"
+ ],
+ "3DTextures/fabric-embroidery-001": [
+  "floral"
+ ],
+ "3DTextures/fabric-knitted-003": [
+  "chevron"
+ ],
+ "3DTextures/fabric-knitted-005": [
+  "diamond"
+ ],
+ "3DTextures/fabric-knitted-007-halloween": [
+  "halloween"
+ ],
+ "3DTextures/fabric-lace-003": [
+  "floral",
+  "rose"
+ ],
+ "3DTextures/fabric-lace-005": [
+  "heart"
+ ],
+ "3DTextures/fabric-lace-006": [
+  "floral"
+ ],
+ "3DTextures/fabric-lace-007": [
+  "diamond",
+  "mesh"
+ ],
+ "3DTextures/fabric-lace-008": [
+  "grid",
+  "stripe"
+ ],
+ "3DTextures/fabric-lace-011": [
+  "chevron"
+ ],
+ "3DTextures/fabric-lace-012": [
+  "scallop"
+ ],
+ "3DTextures/fabric-lace-014": [
+  "mesh",
+  "honeycomb"
+ ],
+ "3DTextures/fabric-lace-015": [
+  "diamond",
+  "mesh"
+ ],
+ "3DTextures/fabric-lace-016": [
+  "stripe",
+  "chevron"
+ ],
+ "3DTextures/fabric-lace-017": [
+  "stripe"
+ ],
+ "3DTextures/fabric-lace-018": [
+  "stripe"
+ ],
+ "3DTextures/fabric-lace-019": [
+  "grid"
+ ],
+ "3DTextures/fabric-lace-020": [
+  "floral"
+ ],
+ "3DTextures/fabric-lace-021": [
+  "floral"
+ ],
+ "3DTextures/fabric-lace-022": [
+  "honeycomb"
+ ],
+ "3DTextures/fabric-lace-023": [
+  "grid"
+ ],
+ "3DTextures/fabric-lace-024": [
+  "diamond",
+  "mesh"
+ ],
+ "3DTextures/fabric-lace-026": [
+  "grid",
+  "mesh"
+ ],
+ "3DTextures/fabric-lace-027": [
+  "stripe"
+ ],
+ "3DTextures/fabric-lace-028": [
+  "diamond",
+  "mesh"
+ ],
+ "3DTextures/fabric-lace-034": [
+  "honeycomb"
+ ],
+ "3DTextures/fabric-lace-035": [
+  "chevron",
+  "wave"
+ ],
+ "3DTextures/fabric-lace-036": [
+  "floral",
+  "rose"
+ ],
+ "3DTextures/fabric-lace-037": [
+  "heart"
+ ],
+ "3DTextures/fabric-lace-038": [
+  "leopard"
+ ],
+ "3DTextures/fabric-lace-041": [
+  "floral"
+ ],
+ "3DTextures/fabric-lace-042": [
+  "diamond",
+  "mesh"
+ ],
+ "3DTextures/fabric-lace-043": [
+  "heart"
+ ],
+ "3DTextures/fabric-lace-044": [
+  "diamond",
+  "mesh"
+ ],
+ "3DTextures/fabric-lace-045": [
+  "scallop",
+  "wave"
+ ],
+ "3DTextures/fabric-lace-046": [
+  "scallop"
+ ],
+ "3DTextures/fabric-lace-047": [
+  "grid",
+  "stripe"
+ ],
+ "3DTextures/fabric-lace-048": [
+  "diamond"
+ ],
+ "3DTextures/fabric-lace-049-free-seamless-pbr-texture": [
+  "scallop",
+  "wave"
+ ],
+ "3DTextures/fabric-lace-050-free-seamless-pbr-texture": [
+  "diamond",
+  "mesh"
+ ],
+ "3DTextures/fabric-lace-051": [
+  "mesh",
+  "oval"
+ ],
+ "3DTextures/fabric-lace-052": [
+  "chevron"
+ ],
+ "3DTextures/fabric-latex-001": [
+  "halloween"
+ ],
+ "3DTextures/fabric-mesh-002": [
+  "oval"
+ ],
+ "3DTextures/fabric-mesh-003": [
+  "diamond",
+  "grid"
+ ],
+ "3DTextures/fabric-mesh-military-001": [
+  "camo"
+ ],
+ "3DTextures/fabric-nylon-002": [
+  "grid"
+ ],
+ "3DTextures/fabric-nylon-weave-001": [
+  "check"
+ ],
+ "3DTextures/fabric-padded-001": [
+  "floral"
+ ],
+ "3DTextures/fabric-padded-002": [
+  "diamond",
+  "dots"
+ ],
+ "3DTextures/fabric-padded-003": [
+  "floral",
+  "damask"
+ ],
+ "3DTextures/fabric-padded-004": [
+  "dots"
+ ],
+ "3DTextures/fabric-padded-005": [
+  "dots"
+ ],
+ "3DTextures/fabric-padded-006": [
+  "stripe"
+ ],
+ "3DTextures/fabric-padded-007": [
+  "stripe"
+ ],
+ "3DTextures/fabric-padded-008": [
+  "grid"
+ ],
+ "3DTextures/fabric-padded-010-free-seamless-pbr-texture": [
+  "grid"
+ ],
+ "3DTextures/fabric-padded-polyester-001": [
+  "grid"
+ ],
+ "3DTextures/fabric-padded-polyester-002": [
+  "stripe"
+ ],
+ "3DTextures/fabric-padded-polyester-003": [
+  "honeycomb"
+ ],
+ "3DTextures/fabric-quilt-002": [
+  "scallop"
+ ],
+ "3DTextures/fabric-quilt-005": [
+  "diamond"
+ ],
+ "3DTextures/fabric-seersucker-001": [
+  "stripe"
+ ],
+ "3DTextures/fabric-tartan-001": [
+  "check",
+  "tartan"
+ ],
+ "3DTextures/fabric-vinyl-001": [
+  "check",
+  "tartan"
+ ],
+ "3DTextures/lace-001": [
+  "floral"
+ ],
+ "3DTextures/lace-001a": [
+  "floral",
+  "border"
+ ],
+ "3DTextures/lace-002": [
+  "floral",
+  "rose"
+ ],
+ "3DTextures/lace-002a": [
+  "floral",
+  "rose"
+ ],
+ "3DTextures/nylon-weave-001": [
+  "grid"
+ ],
+ "3DTextures/sci-fi-padded-fabric-001": [
+  "honeycomb"
+ ],
+ "3DTextures/sci-fi-padded-fabric-003": [
+  "stripe"
+ ],
+ "3DTextures/striped-fabric-001": [
+  "stripe"
+ ],
+ "ambientCG/Fabric007": [
+  "diamond"
+ ],
+ "ambientCG/Fabric008": [
+  "diamond",
+  "grid"
+ ],
+ "ambientCG/Fabric018": [
+  "knitted"
+ ],
+ "ambientCG/Fabric021": [
+  "check"
+ ],
+ "ambientCG/Fabric024": [
+  "check"
+ ],
+ "ambientCG/Fabric026": [
+  "stripe"
+ ],
+ "ambientCG/Fabric027": [
+  "check"
+ ],
+ "ambientCG/Fabric046": [
+  "check",
+  "grid"
+ ],
+ "ambientCG/Fabric047": [
+  "check",
+  "grid"
+ ],
+ "ambientCG/Fabric048": [
+  "check"
+ ],
+ "ambientCG/Fabric049": [
+  "check",
+  "grid"
+ ],
+ "ambientCG/Fabric050": [
+  "check",
+  "tartan"
+ ],
+ "ambientCG/Fabric051": [
+  "check",
+  "tartan"
+ ],
+ "ambientCG/Fabric052": [
+  "check",
+  "tartan"
+ ],
+ "ambientCG/Fabric053": [
+  "check",
+  "tartan"
+ ],
+ "ambientCG/Fabric054": [
+  "check",
+  "tartan"
+ ],
+ "ambientCG/Fabric055": [
+  "check"
+ ],
+ "ambientCG/Fabric056": [
+  "check"
+ ],
+ "ambientCG/Fabric057": [
+  "check"
+ ],
+ "ambientCG/Fabric058": [
+  "check",
+  "tartan"
+ ],
+ "ambientCG/Fabric065": [
+  "chevron",
+  "herringbone"
+ ],
+ "ambientCG/Fabric067": [
+  "check"
+ ],
+ "ambientCG/Fabric071": [
+  "stripe"
+ ],
+ "ambientCG/Fabric072": [
+  "stripe"
+ ],
+ "ambientCG/Fabric076": [
+  "stripe"
+ ],
+ "ambientCG/Fabric079": [
+  "stripe"
+ ],
+ "ambientCG/Fabric080": [
+  "check",
+  "tartan"
+ ],
+ "ambientCG/Fabric083": [
+  "check"
+ ],
+ "ambientCG/Fabric087": [
+  "check"
+ ]
+}

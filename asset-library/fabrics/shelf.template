@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나히다 원단 서랍</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f4ef;color:#242c2a;font:15px/1.6 "Malgun Gothic",sans-serif;margin:0 auto;padding:34px 4vw 70px;max-width:1520px;word-break:keep-all}h1,h2,p{margin:0 0 10px}h1{font-size:36px;letter-spacing:-.06em}h2{font-size:18px}b,small{color:#33675d}a{color:#245e57}a:hover{text-decoration-thickness:2px}
+#tools,.bar,footer,.filters{display:flex;gap:9px;flex-wrap:wrap;align-items:center}#tools{margin:14px 0 24px}#tools a{margin-right:12px}
+button,select,input{border:1px solid #c3cec9;border-radius:8px;font:inherit;background:white;padding:8px 12px;color:inherit}
+button{cursor:pointer}button[disabled]{opacity:.45}input{flex:1;min-width:220px}
+.filters button{background:#e4ebe6;color:#29584e;border:none;padding:4px 11px}.filters{margin:12px 0}
+#grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(253px,100%),1fr));margin:16px 0}article{background:white;border:1px solid #e1e3dd;border-radius:13px;overflow:hidden}
+.sw{display:grid;place-items:center;aspect-ratio:1.65;background:#242b31;color:white;position:relative}.sw img{width:100%;height:100%;position:absolute;object-fit:cover}
+.info{padding:12px 16px 17px}.info a{display:inline-block;font-size:13px;margin:0 8px 4px 0}.info p{font-size:13px;color:#687877}
+summary{cursor:pointer;font-weight:700;padding:8px 0}#vocab{max-height:290px;overflow:auto}#vocab a{display:inline-block;margin-right:16px}footer{justify-content:center}#count{font-weight:700}
+</style>
+<header><small>NAHIDA　/　FABRIC LIBRARY</small><h1>원단 서랍</h1>
+<p>표면 원본과 채널별 파일을 찾는 로컬 색인입니다. 미리보기는 원단 색상 맵이며 게임의 조명과 재질 반응은 별도 검증이 필요합니다.</p>
+<div id="tools"><a href="../../mod-work/fabric-surface/library/index.html">DDS·의상 샘플북</a><a href="catalog.json">전체 JSON</a><a href="research/mit/measurements.csv">MIT 물성표</a><a href="research/mit/materialproptable.png">실측 요약</a><a href="research/bonn/index.json">본 대학교 연구용 AxF</a><a href="tools/archives.json">도구 목록</a><a href="README.md">사용 안내</a></div></header>
+<div class="bar"><input type="search" id="query" placeholder="원단·색·이름 검색　예) 레이스, satin, denim" aria-label="검색">
+<select id="src" aria-label="라이브러리"><option value="">전체 라이브러리</option><option>ambientCG</option><option>PolyHaven</option><option>3DTextures</option></select>
+<select id="map" aria-label="채널"><option value="">모든 채널</option></select><button id="clear">초기화</button></div>
+<div class="filters" id="tags"></div>
+<details><summary id="terms"></summary><p id="vocab"></p></details>
+<div id="count" aria-live="polite"></div><main id="grid"></main><footer><button id="back">이전</button><span id="page"></span><button id="next">다음</button></footer>
+<script>
+const [assets,terms,aliases]=/*CATALOG*/;
+const by=id=>document.getElementById(id),q=by('query'),src=by('src'),channel=by('map'),grid=by('grid');
+let page=0;
+function node(p,tag,t){const e=document.createElement(tag);if(t)e.textContent=t;p.append(e);return e}
+function link(parent,path,t){let a=node(parent,'a',t);a.href=path.split('/').map(encodeURIComponent).join('/');a.target='_blank';a.rel='noopener';return a}
+function render(){
+ const words=q.value.toLowerCase().trim().split(/\s+/);
+ const match=s=>words.every(w=>s.toLowerCase().includes(w));
+ const list=assets.filter(a=>(!src.value||a.source===src.value)&&(!channel.value||a.maps[channel.value])&&match([a.id,a.title,...a.ko,...a.keywords,...Object.keys(a.maps)].join(' ')));
+ 
+ const dictionary=Object.keys(terms).filter(name=>words.every(w=>
+  (Object.hasOwn(aliases,w)?aliases[w].split('|'):[w]).some(t=>name.toLowerCase().includes(t))));
+ 
+ by('terms').textContent='Mood 원단 사전 · 외부 링크 '+dictionary.length+'개';
+ const vocab=by('vocab');vocab.replaceChildren();
+ for(const name of dictionary){
+  const a=node(vocab,'a',name);a.href=terms[name];a.target='_blank';a.rel='noopener noreferrer';
+ }
+ 
+ by('count').textContent=list.length+'종 / 전체 '+assets.length+'종';grid.replaceChildren();
+ for(const a of list.slice(page*12,(page+1)*12)){
+  const card=node(grid,'article'),sw=node(card,'div',a.preview?'':'SBSAR');
+  sw.className='sw';if(a.preview){const img=node(sw,'img');img.alt=a.title;img.loading='lazy';img.src=a.preview.split('/').map(encodeURIComponent).join('/')}
+  const info=node(card,'div');info.className='info';node(info,'small',a.source);node(info,'h2',a.title);
+  node(info,'p',a.ko.join(' · ')||a.keywords.slice(0,4).join(' · '));
+  const paths=Object.values(a.maps).flat();const first=a.preview||paths[0];
+  link(info,first.substring(0,first.lastIndexOf('/')+1),'폴더 열기');
+  const details=node(info,'details');node(details,'summary','파일 '+paths.length+'개');
+  for(const [ch,files] of Object.entries(a.maps))for(const file of files)link(details,file,ch+' · '+file.split('.').pop());
+ }
+ by('back').disabled=page===0;by('next').disabled=(page+1)*12>=list.length;by('page').textContent=(page+1)+' / '+Math.max(1,Math.ceil(list.length/12));
+}
+function fresh(){page=0;render()}
+for(const k of [...new Set(assets.flatMap(a=>Object.keys(a.maps)))].sort())node(channel,'option',k);
+for(const k of ['레이스','새틴','벨벳','니트','데님','가죽','자카드','투명도'])node(by('tags'),'button',k).onclick=()=>{q.value=k;fresh()};
+by('clear').onclick=()=>{q.value=src.value=channel.value='';fresh()};
+q.oninput=src.onchange=channel.onchange=fresh;
+for(const [k,v] of [['back',-1],['next',1]])by(k).onclick=()=>{page+=v;render();q.scrollIntoView()};
+render();
+</script></html>

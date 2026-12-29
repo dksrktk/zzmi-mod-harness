@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I -B -X utf8 \"mod-work/costume-harness/stop_guard.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I -B -X utf8 \"mod-work/costume-harness/stop_guard.py\"",
+            "timeout": 90
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I -B -X utf8 \"mod-work/costume-harness/stop_guard.py\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}
