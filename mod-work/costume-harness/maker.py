@@ -124,6 +124,8 @@ def run(root,task,timeout,cancel,started):
 
 def stage(root,source,job,frozen,src,task):
     shutil.copytree(source,root/"mod",symlinks=True)
+    if frozen["spec"].get("blueprint"):
+        save(root/"blueprint.json",frozen["spec"]["blueprint"])
     for name in ("brief.json","direction.json","construction.json","body-plan.json",
                  "design-review.json","measurements.draft.json","fabric-survey.json"):
         path=job/name

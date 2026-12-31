@@ -51,6 +51,10 @@ def packet(job,frozen,rows):
     latest=job/'direction-feedback.txt'
     info=dict(parts=parts(spec),goal=spec['goal'],latest=read(latest) if latest.exists() else '',
               images=[dict(index=i,role=r.get('role','reference'),primary=bool(r.get('primary'))) for i,r in enumerate(rows,1)])
+    if spec.get('blueprint'):
+        plan=spec['blueprint']
+        info['productionParts']=plan['owners']
+        info['unitShapes']={u['id']:u['shape'] for u in plan['units'] if u['id'] in plan['owners']}
     images=[r['file'] if 'file' in r and r.get('_frame') else garment.reference_file(spec['source'],r['name'],job) for r in rows]
     return info,images
 

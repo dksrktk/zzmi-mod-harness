@@ -101,6 +101,8 @@ def context(job,frozen,options=(False,False,None,lambda:False)):
               photos=[dict(index=i,name=n,role=(record['images'] if record else labels)[n].get("role","reference"))
                       for i,n in enumerate(photos,1)])
     if record:info['wear']=wear.brief_data(record)
+    if spec.get("blueprint"):
+        info["blueprint"]=spec["blueprint"]
     if spec.get('design_review'):
         import design
         design.production(job,spec,info,images,options)
@@ -305,7 +307,9 @@ def assess(job,frozen,src,data,failures,execute=False,retry=False,until=None,sto
                      baselineChart=info.get('baselineChart'),scope=info['refine'])
         audit=design.assess(job,details,images[:ref_count],
             {v['view']:images[v['current']-1] for v in views},options,src.get('mesh'),Path(src['mod']))
-    scope=digest([frozen["spec"]["outfit"],frozen["spec"]["source"],bool(src.get("diagnostic"))])
+    lineage=[frozen["spec"]["outfit"],frozen["spec"]["source"],bool(src.get("diagnostic"))]
+    if "blueprint" in info:lineage.append(info["blueprint"]["inputs"])
+    scope=digest(lineage)
     crops=convergence.regions(data["shots"],wear={(v["view"],r["part"]):r.get("wear")
                               for v in views for r in v["regions"]})
     signatures={k:convergence.signature(r) for k,r in crops.items()}
@@ -340,7 +344,11 @@ def assess(job,frozen,src,data,failures,execute=False,retry=False,until=None,sto
     if progress.get("lineage")!=scope:
         progress=dict(lineage=scope,context=scope,rounds=0,attempts={},stale={},issues={},paused={},seen=[])
     feedback=digest(info["latest"])
-    new_request=progress.get("feedback") not in (None,feedback)
+    changed=set()
+    if "blueprint" in info:
+        import blueprint
+        changed=blueprint.revisions(progress,info["blueprint"])
+    new_request=bool(changed) or progress.get("feedback") not in (None,feedback)
     if new_request:
         progress.pop("best",None)
         progress.pop("archive",None)
@@ -357,8 +365,9 @@ def assess(job,frozen,src,data,failures,execute=False,retry=False,until=None,sto
         blocked=hold("자동 재평가 종료",progress)
     if new_request:
         for part in info["parts"]:
-            if part in info["latest"] or len(info["parts"])==1:
+            if part in changed or part in info["latest"] or len(info["parts"])==1:
                 progress["paused"].pop(part,None)
+                if part in changed:progress["issues"].pop(part,None)
                 progress["stale"].pop(part,None)
                 progress["attempts"].pop(part,None)
                 for key,r in progress.get("regions",{}).items():
@@ -377,7 +386,7 @@ def assess(job,frozen,src,data,failures,execute=False,retry=False,until=None,sto
         fixed=[]
         if progress.get("accepted"):
             for key,r in progress.get("accepted",{}).items():
-                changed_intent=new_request and (r["check"]["part"] in info["latest"] or len(info["parts"])==1)
+                changed_intent=new_request and (r["check"]["part"] in changed or r["check"]["part"] in info["latest"] or len(info["parts"])==1)
                 if not changed_intent and key in crops and convergence.reusable(r,crops[key]):
                     fixed.append(dict(r["check"],progress="same",reused=True))
         if fixed:
@@ -496,6 +505,11 @@ def evaluate(c,job,frozen,src,data,failures):
     latest=load(job/"direction.json")
     if latest["round"]!=record["round"] and not src.get("diagnostic"):
         decision=hold("이전 검수본 반복 제출",latest.get("progress",{}))
+    elif frozen["spec"].get("blueprint"):
+        contradictions=[r for r in record.get("design",{}).get("issues",[]) if r["status"]=="replan"]
+        if contradictions:
+            decision=dict(decision,action="held",replan=contradictions,
+                          reason="구조 반증을 blueprint에 반영하고 최신 사본을 --previous로 계승")
     c.test("H13","subscription direction",decision["action"]=="ready",decision,
            "incomplete" if decision["action"] in ("held","recapture") else "failed")
     return record["round"]

@@ -138,11 +138,14 @@ def references(c, spec, data, job):
             x,y,r,b = o["crop"]
             need(0<=x<r<=w and 0<=y<b<=h, "invalid original crop")
         ref=o.get('frame',name)
+        if spec.get("blueprint") and wear.baseline(rows[name]):continue
         if record and not wear.baseline(rows[name]):
             if 'frame' in o:wear.shot_image(job,source,dict(reference=name,frame=ref),record)
             if not wear.eligible(record,o['part'],ref):continue
         covered.add((o["part"],o["view"]))
     expected = {(p["id"],v) for p in spec["parts"] for v in p.get("views",spec["angles"])}
+    for unit in spec.get("blueprint",{}).get("owners",{}):
+        c.test("H02","blueprint/"+unit,any(part==unit for part,_ in covered),fail="incomplete")
     c.test("H02","observed original details", bool(expected) and expected<=covered,
            {"missing": sorted(expected-covered), "examined": len({o["name"] for o in data["observations"]})},
            "incomplete")

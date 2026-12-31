@@ -47,8 +47,10 @@ def native_body(root,spec):
 
 def production(job,spec,info,images,options):
     context={k:info[k] for k in ('latest','refine','parts')}
+    if "blueprint" in info:context["blueprint"]=info["blueprint"]
     if 'wear' in info:context['wear']=info['wear']
     plan,refs=prepare(job,spec['goal'],images,options,spec.get('product_url'),context)
+    if "blueprint" in info:plan["blueprint"]=info["blueprint"]
     images[:]=refs
     info['construction']=plan
     plan_body(job,spec,info,images,options)

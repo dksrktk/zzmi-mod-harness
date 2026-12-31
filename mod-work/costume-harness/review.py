@@ -146,6 +146,9 @@ def board(c, spec, data, job, identity, sources, before=None, diagnostic=False):
                 region['wear']=state
                 c.test('H13',key+'/'+region['part']+' wearing state',
                        state['mode'] in ('compare','absence','interior'),state,'incomplete')
+            if spec.get("blueprint"):
+                if wear.baseline(outfits[shot["reference"]]):continue
+                if spec.get("direction") and not state:continue
             if state.get('mode','compare') in ('compare','interior'):
                 covered.add(region['part'])
         packet.append(dict(key=key,image=str(path),reference=str(ref),image_sha=render,

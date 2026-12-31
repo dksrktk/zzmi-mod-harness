@@ -115,9 +115,9 @@ class Interpretation(unittest.TestCase):
     def test_finite_even_when_repeatedly_better(self):
         p=dict(rounds=0,attempts={},issues={},stale={},paused={})
         tasks=[dict(view=v,part=k) for v in ('front','back') for k in ('lining','cape')]
-        for i in range(4):
+        for i in range(7):
             checks=[dict(t,verdict='defect',progress='better' if t['part']=='cape' else 'same') for t in tasks]
             result=d.limit_round(p,dict(checks=checks),dict(tasks=tasks,action='revise'),str(i),dict(id=i),{})
-            if i==2:self.assertEqual({t['part'] for t in result['tasks']},{'cape'})
+            if 2<=i<6:self.assertEqual({t['part'] for t in result['tasks']},{'cape'})
         self.assertEqual(result['action'],'held')
-        self.assertEqual(p['attempts'],dict(lining=2,cape=3))
+        self.assertEqual(p['attempts'],dict(lining=2,cape=6))

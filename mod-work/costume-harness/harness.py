@@ -45,6 +45,13 @@ def tools():
 
 def initialize(job, spec, build=None, ui=None, previous=None):
     need(spec["scope"] in SCOPES and spec["goal"].strip() and spec["maker"].strip(),"request scope")
+    labels=None
+    if spec["scope"] in PRODUCTION and (spec.get("study") or spec.get("review_runner")=="auto-v1"):
+        import blueprint
+        from copy import deepcopy
+        spec=deepcopy(spec)
+        media=garment.catalog(spec["source"])
+        labels=blueprint.compile_spec(spec,media)
     if previous:
         need(spec["scope"] in PRODUCTION and not (previous/"superseded.json").exists(),"not the latest job")
         prior=plan(previous)["spec"]
@@ -61,7 +68,8 @@ def initialize(job, spec, build=None, ui=None, previous=None):
     need(baseline and spec["approval"].strip(),"explicit baseline required")
     if spec["scope"]=="refine":
         refine.validate(spec,baseline,job)
-    media = garment.catalog(spec["source"])
+    if labels is None:
+        media = garment.catalog(spec["source"])
     need(media,"no visual reference")
     target = None
     before = None
@@ -75,7 +83,11 @@ def initialize(job, spec, build=None, ui=None, previous=None):
     job.mkdir(parents=True,exist_ok=False)
     save(job/"plan.json",frozen)
     save(job/"seal.json",digest(frozen))
-    save(job/"sources.json",[dict(name=name,outfit="") for name in media])
+    save(job/"sources.json",labels or [dict(name=name,outfit="") for name in media])
+    if labels:
+        save(job/"blueprint.json",spec["blueprint"])
+        if spec["blueprint"]["review"]:
+            save(job/"intake.json",load(Path(spec["study"])/"intake.json"))
     result=dict(job=str(job),media=len(media),baseline_files=len(baseline))
     if reference_fabrics.enabled(spec):
         save(job/reference_fabrics.INPUT,[])
@@ -301,6 +313,9 @@ def evaluate(job):
         c.attempt("H06",reference_fabrics.selections,fabrics,data,spec,inspection.changed_files(frozen['baseline'],files),finished)
     c.attempt("H07",garment.fit,spec,data,mod)
     layout = src.get("mesh")
+    if spec.get("blueprint"):
+        import blueprint
+        c.attempt("H05",blueprint.geometry,spec,layout,mod)
     fitting=footwear.production_parts(spec,src)
     pending=fitting and not footwear.fitted(job,src,fitting)
     if fitting:
@@ -411,7 +426,9 @@ def evaluate(job):
         decision=direction_detail
         if decision["action"]!="ready":
             step=dict(stage="H13",round=current,**decision)
-            if diagnostic:
+            if decision.get("replan"):
+                report["next"]=[step]
+            elif diagnostic:
                 report["next"][0]["direction"]=step
             elif decision["action"]=="held":
                 report["next"]=[step]
@@ -577,7 +594,7 @@ def cli():
         import supervisor
         return supervisor.cli(sys.argv[2:])
     p = argparse.ArgumentParser()
-    p.add_argument("action",choices="design analyze plan refine survey bind measure diff chest feet fit-shoes fit-library fabric surface run resume status preflight generate draft panel review promote advance control audit install observe restore".split())
+    p.add_argument("action",choices="design analyze blueprint coverage plan refine survey bind measure diff chest feet fit-shoes fit-library fabric surface run resume status preflight generate draft panel review promote advance control audit install observe restore".split())
     p.add_argument("--product-url",help="public figure page for design, plan, refine or analyze")
     p.add_argument("--captures",action="append",help="design: capture path or glob for one candidate")
     p.add_argument("--goal",help="optional target description for source-only analysis")
@@ -609,7 +626,17 @@ def cli():
     p.add_argument("--release-held",type=int,action="append",default=[])
     args = p.parse_args()
     job,a = args.job.resolve(),args.action
-    if args.input and a=='analyze' and args.input.startswith('https://'):
+    if args.input and a=='blueprint' and args.input.startswith('https://'):
+        import figure, run_limits
+        need(not args.local_only and not args.local_fabric,"product study requires reference review")
+        need(not args.product_url or args.product_url==args.input,"conflicting product URLs")
+        folder=job.with_name(job.name+".product")
+        folder.mkdir(parents=True,exist_ok=True)
+        options=True,args.retry_direction,run_limits.deadline(folder,None),run_limits.study_stop(folder)
+        index=figure.collect(folder,args.input,options,True)
+        need(index["images"],"product photos missing, supply a local source and --product-url")
+        args.product_url,args.input=args.input,folder/"catalog"
+    elif args.input and a=='analyze' and args.input.startswith('https://'):
         args.product_url=args.input
         a='design'
     elif args.input:
@@ -630,6 +657,21 @@ def cli():
         need(args.input and not args.local_only and not args.local_fabric,'analyze JOB SOURCE uses subscription vision')
         print(json.dumps(intake.study(job,args.input,args.retry_direction,args.goal,args.product_url),ensure_ascii=False))
         return 0
+    if a=="blueprint":
+        import blueprint,intake
+        need(not args.local_only and not args.local_fabric,"blueprint requires reference review")
+        if args.input:
+            intake.study(job,args.input,args.retry_direction,args.goal,args.product_url)
+        feedback="" if args.input else (args.goal or "")
+        print(json.dumps(blueprint.prepare(job,args.retry_direction,feedback),
+                         ensure_ascii=False))
+        return 0
+    if a=="coverage":
+        import blueprint
+        need(args.input,"coverage STUDY SPEC.json [--mesh layout.json]")
+        result=blueprint.audit(job,load(args.input),load(args.mesh) if args.mesh else None)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+        return 0 if result["complete"] else 2
     if a=="fabric":
         import fabric
         need(args.out and not args.input,"fabric RULE.json --out NEW")
